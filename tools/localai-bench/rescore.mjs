@@ -1,7 +1,8 @@
 // Re-resolve saved raw items (out_v3_<case>.json) without calling the model.
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { resolveItems, scoreDecals } from './lib.mjs';
-const ROOT = 'E:/DEV/000.work_space/life/kit-log/server/fixtures/';
+const ROOT = fileURLToPath(new URL('../../server/fixtures/', import.meta.url));
 const CASES = { wing16: ['wing-decal-p16.json', 1399, 2000], cam11: ['wing-cam-decal-d2p11.json', 1413, 2000] };
 for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(CASES)) {
   const [truthFile, W, H] = CASES[name];

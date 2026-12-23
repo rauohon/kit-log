@@ -1,10 +1,11 @@
 // Local VLM accuracy check against Kitlog's reference results.
 // usage: node bench.mjs <model> [case ...]   cases: wing16 cam11 wing4
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const SP = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'));
-const ROOT = 'E:/DEV/000.work_space/life/kit-log';
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const HI = path.join(SP, '..', 'hi');
 const model = process.argv[2] ?? 'qwen3-vl:32b-instruct';
 const only = process.argv.slice(3);
@@ -145,7 +146,7 @@ function scoreParts(pred, truth) {
 }
 
 import { createRequire } from 'node:module';
-const { imageSize } = createRequire(ROOT + '/package.json')('image-size');
+const { imageSize } = createRequire(path.join(ROOT, 'package.json'))('image-size');
 function pathToFileUrl(p) { return 'file:///' + p.replace(/\\/g, '/'); }
 
 for (const [name, c] of Object.entries(CASES)) {

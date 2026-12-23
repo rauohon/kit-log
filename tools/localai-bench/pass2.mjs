@@ -1,12 +1,13 @@
 // Second pass: labels whose number was not read get a zoomed crop and a one-question prompt.
 // usage: node pass2.mjs <case>
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { resolveItems, scoreDecals } from './lib.mjs';
 
 const SP = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'));
-const ROOT = 'E:/DEV/000.work_space/life/kit-log/server/fixtures/';
+const ROOT = fileURLToPath(new URL('../../server/fixtures/', import.meta.url));
 const CASES = { wing16: ['wing-decal-p16.json', 'wing_p016.png', 1399, 2000], cam11: ['wing-cam-decal-d2p11.json', 'cam_p011.png', 1413, 2000] };
 const name = process.argv[2] ?? 'cam11';
 const [truthFile, img, W, H] = CASES[name];
