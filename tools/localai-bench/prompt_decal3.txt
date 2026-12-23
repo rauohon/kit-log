@@ -1,0 +1,15 @@
+This image is (part of) a decal / marking placement page from a plastic model kit manual. Report what is printed; do not interpret.
+
+Report two kinds of items:
+1. "mark": a decal number inside a small circle, diamond or box (usually at the end of a leader line). Every mark is its own item, even when the number repeats.
+2. "label": a short text printed next to a mark that refers to the other side or both sides of the model, such as "另一边:18", "侧面:13", "对侧 18", "反対側は ⑱", "For the other side ⑱", "両側", "对侧相同", "Both sides", "same on opposite".
+   For a label give:
+   - "text": the words of the label without the number (e.g. "另一边", "侧面", "反対側は", "両側"),
+   - "number": the number written in the label, if any (omit if none),
+   - "for": the number of the mark this label is attached to (the mark right next to it).
+
+For every item give "point_2d": [x, y], the centre of the mark, or of the label's number (or of the label text if it has no number), on a 0-1000 scale of this image's width and height.
+List everything, including small items near the edges.
+
+Answer with JSON only:
+{"items":[{"kind":"mark","number":"17","point_2d":[412,530]},{"kind":"label","text":"另一边","number":"18","for":"17","point_2d":[455,532]},{"kind":"mark","number":"15","point_2d":[300,610]},{"kind":"label","text":"両側","for":"15","point_2d":[330,612]}]}

@@ -1,0 +1,107 @@
+{
+ "schemaVersion": "1.1",
+ "kitId": "kit-1",
+ "pages": [
+  {
+   "page": 4,
+   "sections": [
+    {
+     "section": "01",
+     "title": "HEAD UNIT",
+     "runners": [
+      "A",
+      "B",
+      "C",
+      "D1",
+      "E",
+      "H"
+     ]
+    },
+    {
+     "section": "02",
+     "title": "CHEST UNIT",
+     "runners": [
+      "A",
+      "B",
+      "C",
+      "E",
+      "F",
+      "F",
+      "H",
+      "I"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "step": "01-1",
+     "repeat": 1,
+     "parts": [
+      "H4",
+      "E3",
+      "H3"
+     ]
+    },
+    {
+     "step": "01-2",
+     "repeat": 1,
+     "parts": [
+      "A13",
+      "B7",
+      "B8"
+     ]
+    },
+    {
+     "step": "01-3",
+     "repeat": 1,
+     "parts": [
+      "B2",
+      "D1-1",
+      "A18",
+      "D1-3",
+      "D1-4"
+     ]
+    },
+    {
+     "step": "01-4",
+     "repeat": 1,
+     "parts": [
+      "B10",
+      "E2",
+      "A2",
+      "E7",
+      "C15",
+      "D1-2",
+      "E6",
+      "A3",
+      "C16"
+     ]
+    },
+    {
+     "step": "01-5",
+     "repeat": 1,
+     "parts": [
+      "A14",
+      "A15",
+      "B6",
+      "A1"
+     ]
+    },
+    {
+     "step": "02-1",
+     "repeat": 1,
+     "parts": [
+      "H8",
+      "H6",
+      "H7",
+      "B3",
+      "A23",
+      "A22"
+     ]
+    }
+   ],
+   "doc": 1
+  }
+ ],
+ "kind": "parts"
+}

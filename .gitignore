@@ -1,0 +1,16 @@
+node_modules/
+web/dist/
+
+# personal: kit records, local settings (may hold an API key)
+data/
+config.json
+.env*
+
+# private notes, planning docs, demo videos (show manual pages)
+CLAUDE.md
+.claude/
+docs/
+
+# benchmark output
+tools/chatai-bench/results/
+*.log

@@ -1,0 +1,17 @@
+This image is (part of) a decal / marking placement page from a plastic model kit manual. List every decal number on it.
+
+What counts as a decal number:
+A. A number inside a small circle, diamond or box at the end of a leader line.
+B. A number written in a text label that names the decal for the OTHER side of the model, e.g. "另一边:18", "侧面:18", "对侧 18", "反対側は 18", "For the other side 18". Such a label sits next to a mark of type A.
+
+Rules:
+1. Every type A mark is one entry, even if the same number appears elsewhere.
+2. For a type B label, compare its number with the number of the mark it belongs to:
+   - same number (e.g. ⑮ with "另一边:15") → no new entry; set "count": 2 on that mark.
+   - different number (e.g. ⑰ with "另一边:18") → a separate entry for 18, point_2d at the digits of the label, and "opposite_of": "17".
+3. A mark with "両側", "对侧相同", "Both sides" or "same on opposite" next to it → "count": 2.
+4. Otherwise "count" is 1.
+5. point_2d = centre of the circle/diamond (type A) or of the label's digits (type B), as [x, y] on a 0-1000 scale of this image's width and height.
+6. Do not skip any; small marks near the edges count too.
+
+Answer with JSON only: {"decals":[{"number":"17","point_2d":[412,530],"count":1},{"number":"18","point_2d":[455,532],"count":1,"opposite_of":"17"},{"number":"15","point_2d":[300,610],"count":2}]}
