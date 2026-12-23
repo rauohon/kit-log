@@ -47,7 +47,8 @@ export function createApp(ctx) {
 
   app.get('/api/config', (req, res) => {
     const kitCount = ctx.db.prepare('SELECT COUNT(*) AS n FROM kit').get().n;
-    res.json({ manualRoot: root(), rootExists: !!root() && fs.existsSync(root()), kitCount });
+    const hasResults = !!ctx.db.prepare('SELECT 1 FROM assembly_step UNION ALL SELECT 1 FROM decal_location LIMIT 1').get();
+    res.json({ manualRoot: root(), rootExists: !!root() && fs.existsSync(root()), kitCount, hasResults });
   });
 
   app.put('/api/config', (req, res) => {

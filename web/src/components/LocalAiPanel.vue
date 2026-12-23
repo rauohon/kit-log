@@ -4,11 +4,11 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { api } from '../api.js';
 import AiJobCard from './AiJobCard.vue';
+import { aiStatus as status, checkAi } from '../useAi.js';
 
 const props = defineProps({ kit: { type: Object, required: true } });
 const emit = defineEmits(['saved']);
 
-const status = ref(null);
 const jobs = ref([]);
 const opts = ref({ classify: true, parts: true, locate: true, decals: true, skipExisting: true });
 const error = ref('');
@@ -47,13 +47,9 @@ async function start() {
     error.value = e.message;
   }
 }
-onMounted(async () => {
+onMounted(() => {
   refresh();
-  try {
-    status.value = await api.aiStatus();
-  } catch (e) {
-    status.value = { ok: false, msg: e.message };
-  }
+  checkAi();
 });
 onBeforeUnmount(() => clearTimeout(timer));
 const tagged = computed(() => props.kit.documents.some((d) => d.pages.some((p) => p.role !== 'other')));
@@ -62,8 +58,8 @@ const tagged = computed(() => props.kit.documents.some((d) => d.pages.some((p) =
 <template>
   <div class="local">
     <div class="row" style="align-items: baseline">
-      <strong>{{ remote ? 'Claude API' : '로컬 AI' }}</strong>
-      <span v-if="status?.ok" class="small muted">{{ status.model }} · {{ remote ? '쪽 이미지를 Anthropic으로 보내 분석(요금 발생)' : '이 PC에서 분석' }}, 창을 닫아도 계속됩니다</span>
+      <strong>자동 분석</strong>
+      <span v-if="status?.ok" class="small muted">{{ remote ? 'Claude API' : '로컬 AI' }} {{ status.model }} · {{ remote ? '쪽 이미지를 Anthropic으로 보내 분석(요금 발생)' : '이 PC에서 분석' }}, 창을 닫아도 계속됩니다</span>
       <span v-else-if="status" class="small bad-text">{{ status.msg }}</span>
     </div>
     <div class="row opts small">
@@ -83,7 +79,7 @@ const tagged = computed(() => props.kit.documents.some((d) => d.pages.some((p) =
 </template>
 
 <style scoped>
-.local { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.local { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 14px; }
 .opts { gap: 14px; flex-wrap: wrap; }
 .bad-text { color: var(--bad); }
 </style>

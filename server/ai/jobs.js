@@ -120,5 +120,13 @@ export function createJobRunner(ctx) {
     }
   }
 
-  return { enqueue, cancel, list, start, stop, idle, status: async () => ({ ...(await makeAi().status()), provider: ctx.config?.aiProvider ?? 'ollama' }) };
+  // available: worth showing in the UI — set up, running (even without the model), or used before
+  async function status() {
+    const provider = ctx.config?.aiProvider ?? 'ollama';
+    const st = await makeAi().status();
+    const available = !!(st.ok || st.models || provider !== 'ollama' || db.prepare('SELECT 1 FROM ai_job LIMIT 1').get());
+    return { ...st, provider, available };
+  }
+
+  return { enqueue, cancel, list, start, stop, idle, status };
 }

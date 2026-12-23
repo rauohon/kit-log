@@ -2,6 +2,8 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { api, BUILD_LABEL, PARSE_LABEL } from '../api.js';
+import { autoAi } from '../useAi.js';
+import StartGuide from '../components/StartGuide.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -15,6 +17,7 @@ const filter = ref({ ...DEFAULT_FILTER, ...(Object.keys(fromQuery).length ? { bu
 function pickQuery(q) {
   return Object.fromEntries(['manufacturer', 'series', 'tag', 'build'].filter((k) => q[k]).map((k) => [k, String(q[k])]));
 }
+const config = ref(null);
 const loaded = ref(false);
 const error = ref('');
 
@@ -34,7 +37,7 @@ async function loadTax() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadTax(), load()]);
+  await Promise.all([loadTax(), load(), api.config().then((c) => (config.value = c))]);
 });
 
 let t;
@@ -78,7 +81,7 @@ ${list}
   try {
     await api.bulkDelete([...picked.value]);
     picked.value = new Set();
-    await Promise.all([loadTax(), load()]);
+    await Promise.all([loadTax(), load(), api.config().then((c) => (config.value = c))]);
   } catch (e) {
     error.value = e.message;
   }
@@ -149,13 +152,15 @@ async function applyBulk() {
   <div class="page-head">
     <div>
       <h1>키트</h1>
-      <div class="muted small" v-if="loaded"><template v-if="filter.build === 'incomplete'">미완성 {{ counts.total }}개 표시 중 · 완성한 키트는 "조립 전체"로</template><template v-else>{{ counts.total }}개 · 미완성 {{ counts.incomplete }}개</template></div>
+      <div class="muted small" v-if="loaded && config?.kitCount"><template v-if="filter.build === 'incomplete'">미완성 {{ counts.total }}개 표시 중 · 완성한 키트는 "조립 전체"로</template><template v-else>{{ counts.total }}개 · 미완성 {{ counts.incomplete }}개</template></div>
     </div>
     <span class="spacer"></span>
-    <input type="search" v-model="filter.q" placeholder="이름·제조사·작품·태그·메모" style="width: 220px" />
+    <input v-if="config?.kitCount" type="search" v-model="filter.q" placeholder="이름·제조사·작품·태그·메모" style="width: 220px" />
   </div>
 
-  <div class="row" style="margin-bottom: 12px">
+  <StartGuide v-if="config && !config.hasResults" :config="config" />
+
+  <div v-if="config?.kitCount" class="row" style="margin-bottom: 12px">
     <select v-model="filter.manufacturer">
       <option value="">모든 제조사</option>
       <option value="none">제조사 미지정</option>
@@ -192,7 +197,7 @@ async function applyBulk() {
       <datalist id="bulk-list"><option v-for="s in BULK_FIELDS[bulk.field].list()" :key="s" :value="s" /></datalist>
       <button class="primary" @click="applyBulk">적용</button>
       <span class="spacer"></span>
-      <button class="small" @click="queueAi" title="쪽 종류 판단 → 부품 → 데칼을 설정한 AI로. 이미 결과가 있는 쪽은 건너뜁니다">AI 분석</button>
+      <button v-if="autoAi" class="small" @click="queueAi" title="쪽 종류 판단 → 부품 → 데칼을 설정한 AI로. 이미 결과가 있는 쪽은 건너뜁니다">AI 분석</button>
       <button v-if="picked.size >= 2" class="small" @click="startMerge">하나로 합치기</button>
       <button class="small danger" @click="deletePicked">지우기</button>
       <button class="small" @click="picked = new Set()">선택 해제</button>
@@ -212,13 +217,7 @@ async function applyBulk() {
     </div>
   </div>
 
-  <div v-if="loaded && !kits.length && !anyFilter" class="card">
-    <h2>아직 등록된 키트가 없습니다</h2>
-    <p class="muted">매뉴얼 폴더를 훑어서 키트 목록을 한 번에 만들 수 있습니다. 다른 사람에게 받은 공유 파일도 여기서 등록합니다.</p>
-    <router-link to="/import"><button class="primary">폴더 가져오기</button></router-link>
-  </div>
-
-  <div v-else-if="loaded" class="card" style="padding: 6px 14px">
+  <div v-if="loaded && config?.kitCount" class="card" style="padding: 6px 14px">
     <table>
       <thead>
         <tr>
@@ -248,7 +247,7 @@ async function applyBulk() {
             <router-link v-if="k.page_count" :to="`/kits/${k.id}/view?${k.step_total ? 'mode=build&' : ''}side=0`" :title="k.step_total ? '조립 화면 열기' : '뷰어 열기'"><button class="small">보기</button></router-link>
           </td>
         </tr>
-        <tr v-if="!kits.length"><td colspan="9" class="muted">조건에 맞는 키트가 없습니다.</td></tr>
+        <tr v-if="!kits.length"><td colspan="9" class="muted"><template v-if="anyFilter">조건에 맞는 키트가 없습니다.</template><template v-else>미완성 키트가 없습니다. 완성한 키트는 위에서 "조립 전체"를 고르면 나옵니다.</template></td></tr>
       </tbody>
     </table>
   </div>

@@ -4,10 +4,10 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { api, JOB_LABEL, PARSE_LABEL, BUILD_LABEL } from '../api.js';
 import AiJobCard from '../components/AiJobCard.vue';
+import { aiStatus as status, checkAi } from '../useAi.js';
 
 const jobs = ref([]);
 const kits = ref([]);
-const status = ref(null);
 const error = ref('');
 const notice = ref('');
 const picked = ref(new Set());
@@ -83,13 +83,9 @@ async function refresh() {
   clearTimeout(timer);
   timer = setTimeout(refresh, active.value.length ? 3000 : 15000);
 }
-onMounted(async () => {
+onMounted(() => {
   refresh();
-  try {
-    status.value = await api.aiStatus();
-  } catch (e) {
-    status.value = { ok: false, msg: e.message };
-  }
+  checkAi();
 });
 onBeforeUnmount(() => clearTimeout(timer));
 

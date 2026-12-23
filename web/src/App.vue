@@ -1,11 +1,17 @@
+<script setup>
+import { onMounted } from 'vue';
+import { autoAi, checkAi } from './useAi.js';
+onMounted(checkAi);
+</script>
+
 <template>
   <header class="topbar">
     <router-link to="/" class="brand"><span class="brand-mark"></span>Kitlog</router-link>
     <nav class="nav">
       <router-link to="/">키트</router-link>
       <router-link to="/taxonomy">분류</router-link>
-      <router-link to="/import">폴더 가져오기</router-link>
-      <router-link to="/ai">AI 작업</router-link>
+      <router-link to="/import">키트 추가</router-link>
+      <router-link v-if="autoAi" to="/ai">AI 작업</router-link>
     </nav>
   </header>
   <main :class="{ wide: $route.meta.wide }">

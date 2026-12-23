@@ -48,9 +48,9 @@ async function make() {
 <template>
   <div class="card">
     <h2>공유 파일로 새 키트 만들기</h2>
-    <p class="muted small" style="margin: 0 0 10px">다른 사람에게 받은 <code>.kitlog.zip</code> 파일로 매뉴얼과 분석 결과를 한 번에 등록합니다. 매뉴얼은 루트 폴더 안의 "Kitlog 받은 키트" 폴더에 저장됩니다.</p>
+    <p class="muted small" style="margin: 0 0 10px">다른 사람에게 받은 <code>.kitlog.zip</code> 파일로 매뉴얼과 분석 결과를 한 번에 등록합니다. 매뉴얼은 매뉴얼 폴더 안의 "Kitlog 받은 키트"에 저장됩니다.</p>
     <button :disabled="busy || !ready" @click="picker.click()">공유 파일 고르기</button>
-    <span v-if="!ready" class="muted small" style="margin-left: 10px">먼저 아래에서 매뉴얼 루트 폴더를 정하세요.</span>
+    <span v-if="!ready" class="muted small" style="margin-left: 10px">먼저 위에서 매뉴얼 폴더를 정하세요.</span>
     <input ref="picker" type="file" accept=".zip,.json" hidden @change="pick" />
     <div v-if="share" class="small" style="margin-top: 12px">
       <strong>{{ share.kit?.name }}</strong> · {{ pages.length }}쪽 · {{ mb(file.size) }}
