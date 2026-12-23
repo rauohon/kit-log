@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { api, BUILD_LABEL, mb } from '../api.js';
 import NewFromShare from '../components/NewFromShare.vue';
+import FolderPicker from '../components/FolderPicker.vue';
 
 const config = ref(null);
 const rootInput = ref('');
@@ -25,6 +26,15 @@ onMounted(async () => {
   rootInput.value = config.value.manualRoot || '';
   editingRoot.value = !config.value.rootExists;
 });
+
+const picking = ref(null); // 'root' | 'dir'
+async function picked(path) {
+  const what = picking.value;
+  picking.value = null;
+  if (what === 'dir') return (dirInput.value = path);
+  rootInput.value = path;
+  if (path !== config.value.manualRoot) await saveRoot();
+}
 
 async function saveRoot() {
   error.value = '';
@@ -143,7 +153,8 @@ async function runImport() {
       <button class="small" @click="editingRoot = true">루트 바꾸기</button>
     </div>
     <div v-else class="row">
-      <input type="text" v-model="rootInput" style="flex: 1; min-width: 260px" placeholder="예: C:\Users\...\프라모델 설명서" />
+      <button :class="{ primary: !rootInput }" @click="picking = 'root'">폴더 고르기</button>
+      <input type="text" v-model="rootInput" style="flex: 1; min-width: 260px" placeholder="또는 경로를 직접 입력" />
       <button class="primary" @click="saveRoot" :disabled="!rootInput.trim() || rootInput === config?.manualRoot">저장</button>
       <button v-if="config?.rootExists" @click="editingRoot = false; rootInput = config.manualRoot">취소</button>
     </div>
@@ -157,10 +168,14 @@ async function runImport() {
     <h2>훑을 폴더</h2>
     <div class="row">
       <input type="text" v-model="dirInput" style="flex: 1; min-width: 260px" placeholder="비우면 루트 전체 · 예: estailev(완) 또는 전체 경로" @keydown.enter="runScan" />
+      <button @click="picking = 'dir'">폴더 고르기</button>
       <button class="primary" @click="runScan" :disabled="loading">{{ loading ? '훑는 중…' : '폴더 훑기' }}</button>
     </div>
     <p class="muted small" style="margin-bottom: 0">루트 안의 하위 폴더만 훑을 수 있습니다. 이미 등록된 파일은 "등록됨"으로 표시되고 다시 가져오지 않습니다.</p>
   </div>
+
+  <FolderPicker v-if="picking" :start="picking === 'root' ? rootInput : dirInput" :within="picking === 'dir' ? config.manualRoot : ''"
+    :title="picking === 'root' ? '매뉴얼을 모아 둔 폴더 고르기' : '훑을 폴더 고르기'" @pick="picked" @close="picking = null" />
 
   <div v-if="error" class="notice bad">{{ error }}</div>
 

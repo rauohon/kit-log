@@ -9,6 +9,7 @@ import { PROJECT_ROOT, saveConfig } from './config.js';
 import { exportShare, previewShare, importShare } from './share.js';
 import { shareZipInfo, openShareZip, importShareZip, safeFileName, MAX_BYTES } from './sharezip.js';
 import { scanRoot } from './scan.js';
+import { startPlaces, listFolder } from './folders.js';
 import {
   importKit, registeredPaths, listKits, getKit, updateKit, deleteKit,
   splitKit, moveDocument, reorderDocuments, renameDocument, mergeKit,
@@ -61,6 +62,13 @@ export function createApp(ctx) {
     ctx.config = saveConfig({ manualRoot: path.resolve(manualRoot.trim()) });
     res.json({ manualRoot: root(), rootExists: true });
   });
+
+  // Folder names of this PC, for "폴더 고르기". The Host check keeps out a web site whose own name was
+  // pointed at 127.0.0.1 (DNS rebinding); a page on this PC always has a localhost address.
+  app.get('/api/folders', wrap(async (req, res) => {
+    if (!/^((.+\.)?localhost|127\.0\.0\.1|\[::1\])$/i.test((req.headers.host ?? '').replace(/:\d+$/, ''))) throw Object.assign(new Error('이 PC에서 연 화면에서만 폴더를 고를 수 있습니다'), { status: 403 });
+    res.json(req.query.path ? await listFolder(req.query.path) : { places: await startPlaces() });
+  }));
 
   // Preview: re-point moved files first so renamed folders show as already registered.
   app.get(

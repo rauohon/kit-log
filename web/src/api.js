@@ -13,6 +13,7 @@ async function req(method, url, body) {
 export const api = {
   config: () => req('GET', '/api/config'),
   setRoot: (manualRoot, force = false) => req('PUT', '/api/config', { manualRoot, force }),
+  folders: (path) => req('GET', '/api/folders' + (path ? '?path=' + encodeURIComponent(path) : '')),
   scan: (dir) => req('GET', '/api/import/scan' + (dir ? '?dir=' + encodeURIComponent(dir) : '')),
   importKit: (cand) => req('POST', '/api/import/kit', cand),
   kits: (params = {}) => req('GET', '/api/kits?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v))),
