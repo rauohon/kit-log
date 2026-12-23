@@ -21,13 +21,20 @@ export function parsePart(raw) {
   // The model sometimes copies the circle itself: H① → H1, Z2④ → Z2-4 (a digit-bearing runner takes a hyphen).
   // A number past what one Unicode circle holds comes out one circle per digit, ⑩ standing for a 0:
   // O3⑤⑨ is O3-59 and N3③⑩ is N3-30 (천막 2026-11-27, checked against the page).
-  const s = String(raw).trim().toUpperCase().replace(/\s+/g, '')
+  const s = String(raw).trim()
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) => String.fromCodePoint(ch.codePointAt(0) - 0xfee0)) // full-width
+    .replace(/[‐‑‒–—−－]/g, '-')
+    .toUpperCase().replace(/\s+/g, '')
     .replace(/(\d?)([①-⑳㉑-㉟㊱-㊿]+)$/u, (_, d, run) => {
       const n = [...run].map((ch, i) => (i > 0 && circled(ch) === 10 ? '0' : String(circled(ch)))).join('');
       return `${d}${d ? '-' : ''}${n}`;
     });
   const m = PART_RE.exec(s);
-  if (!m) return null;
+  if (!m) {
+    // any other runner name, as long as a hyphen sets the number apart: "BASE-D-16" → BASED 16, "部品D-3"
+    const w = /^(\p{L}[\p{L}\d._/-]*)-(\d+)$/u.exec(s);
+    return w ? { runner: w[1].replace(/[._/-]/g, ''), partNo: Number(w[2]) } : null;
+  }
   return m[1] ? { runner: m[1], partNo: Number(m[2]) } : { runner: m[3], partNo: Number(m[4]) };
 }
 
@@ -42,6 +49,16 @@ export function fixRunnerSplit(p, known) {
   const digits = String(p.partNo);
   if (digits.length < 2 || digits[1] === '0' || !known.has(p.runner + digits[0])) return p;
   return { runner: p.runner + digits[0], partNo: Number(digits.slice(1)) };
+}
+
+// The model shortens a runner whose name is a word: "BaseD⑯" comes back "D16" (크샤트리아 stand, 2026-12-23).
+// `listed` = the runners printed for this section (runnerKey'd). When it has no D but exactly one name that is
+// a word + D, the part is on that one. Only for a word of 3+ letters: a missing W next to ZW is more likely a
+// list that was read incompletely, and guessing there would book the part on the wrong runner.
+export function fixRunnerWord(p, listed) {
+  if (!p || !listed?.size || listed.has(p.runner)) return p;
+  const hits = [...listed].filter((n) => n.endsWith(p.runner) && /^\p{L}{3,}$/u.test(n.slice(0, -p.runner.length)));
+  return hits.length === 1 ? { ...p, runner: hits[0] } : p;
 }
 
 export function validateResult(kit, kind, input) {
@@ -145,7 +162,7 @@ function validatePartsPage(pg, P, err, warn, summary, seenStep, docNo) {
         const S = `${P}.sections[${k}]`;
         if (!s || !isStr(s.section)) return err(`${S}.section`, '섹션 번호(문자열)가 필요합니다');
         if (s.runners !== undefined && (!Array.isArray(s.runners) || !s.runners.every(isStr))) return err(`${S}.runners`, '문자열 배열이어야 합니다');
-        if (s.runners) sectionRunners.set(s.section.trim(), new Set(s.runners.map((r) => r.trim().toUpperCase().replace(/^([A-Z]+\d*)-\d+$/, '$1')))); // "PG-3" in the list → runner PG
+        if (s.runners) sectionRunners.set(s.section.trim(), new Set(s.runners.map((r) => runnerKey(r).replace(/^([A-Z]+\d*)-\d+$/, '$1')))); // "PG-3" in the list → runner PG
       });
   }
   if (!Array.isArray(pg.steps)) return err(`${P}.steps`, '배열이어야 합니다');

@@ -4,7 +4,7 @@ import { ref, computed } from 'vue';
 import { api } from './api.js';
 
 // part label as printed in the JSON: runner names with a digit use "-" (D1-3), others don't (A13)
-export const partLabel = (runner, no) => (/\d/.test(runner) ? `${runner}-${no}` : `${runner}${no}`);
+export const partLabel = (runner, no) => (/^[A-Z]+$/.test(runner) ? `${runner}${no}` : `${runner}-${no}`);
 // A shown step can carry the parts of "이어서" continuations folded into it (server parts.js): p.stepId is the
 // row a part belongs to, p.pageId the page it is printed on, p.rowQty its count in that row.
 export const ownsPart = (step, p) => (p.stepId ?? step.id) === step.id;

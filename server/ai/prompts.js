@@ -20,13 +20,13 @@ Answer JSON only: {"kinds":["assembly"]}`,
 
 export const PARTS = {
   prompt: `This image is an assembly page from a plastic model kit manual.
-For every assembly step (step numbers like "01-1", "01-3") list every part label used in that step. A part label is a runner letter followed by a part number in a circle or box, e.g. H④ → "H4", E③ → "E3". If the runner name has a digit (D1, D2), join with a hyphen: D1① → "D1-1". Never drop that hyphen: P1⑯ is "P1-16", not "P116". If the same part is used twice in a step, list it twice. An underlined 6 is 6 (not 9).
+For every assembly step (step numbers like "01-1", "01-3") list every part label used in that step. A part label is a runner name followed by a part number in a circle or box, e.g. H④ → "H4", E③ → "E3". The runner name is usually one letter but can be longer, even a word: copy ALL of it exactly as printed, never shorten it to its last letter: BaseD⑯ → "BaseD-16" (not "D16"), PCB⑤ → "PCB-5". The runner name is printed right beside its circled number; a title or unit name elsewhere on the page (BODY, SHIELD, HEAD UNIT) is never a runner name. A circled number with no runner name beside it: write only the number, "5". If the runner name has a digit (D1, D2) or more than one letter, join with a hyphen: D1① → "D1-1". Never drop that hyphen: P1⑯ is "P1-16", not "P116". If the same part is used twice in a step, list it twice. An underlined 6 is 6 (not 9).
 Also give the centre of each printed step number box as "point_2d": [x, y] on a 0-1000 scale of the image width and height.
 If a step number is followed by "×2" (or x2, x4...), often in a small box right after it, set "repeat" to that number.
 Big chapter numbers (01, 02, 03, 04) in a strip or tab along the page edge are page decoration, not steps: never use them as step numbers.
 A panel with no printed step number of its own (e.g. a page that only continues a step from an earlier page) is reported as "step": "+", one entry per panel, with that panel's ×N as "repeat" and the panel's top-left corner as "point_2d". Do not invent a number for it.
 If a section box lists the runners it uses ("使用するパーツ / Parts to be used"), report it in "sections" with the section number and title.
-Only runner letter + number labels are parts. Do NOT list references to earlier sub-assemblies (a step number such as "03-5" in a box, or a bare number without a runner letter). Decal / sticker numbers are not parts. Ignore pages or areas that only show whole runners.
+Only runner name + number labels are parts. Do NOT list references to earlier sub-assemblies (a step number such as "03-5" in a box, or a bare number without a runner name). Decal / sticker numbers are not parts. Ignore pages or areas that only show whole runners.
 Answer JSON only: {"sections":[{"section":"01","title":"HEAD UNIT","runners":["A","B","H"]}],"steps":[{"step":"01-1","repeat":1,"point_2d":[81,153],"parts":["H4","E3","H3"]}]}`,
   schema: {
     type: 'object',

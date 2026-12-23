@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { api, BUILD_LABEL, mb } from '../api.js';
+import NewFromShare from '../components/NewFromShare.vue';
 
 const config = ref(null);
 const rootInput = ref('');
@@ -131,6 +132,8 @@ async function runImport() {
       <div class="muted small">매뉴얼 폴더를 훑어 키트 목록을 만듭니다. 원본 파일은 복사하거나 수정하지 않습니다. 폴더는 참고용이며, 제조사·작품·태그는 가져온 뒤 키트 목록에서 지정합니다.</div>
     </div>
   </div>
+
+  <NewFromShare :ready="!!config?.rootExists" />
 
   <div class="card">
     <h2>매뉴얼 루트 폴더</h2>

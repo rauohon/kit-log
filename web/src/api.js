@@ -45,6 +45,17 @@ export const api = {
   movePartSpot: (id, xy) => req('PATCH', `/api/part-spots/${id}`, xy),
   deletePartSpot: (id) => req('DELETE', `/api/part-spots/${id}`),
   confirmRunner: (runnerId, max) => req('PUT', `/api/runners/${runnerId}/confirm`, { max }),
+  exportShare: (kitId) => req('GET', `/api/kits/${kitId}/share`),
+  previewShare: (kitId, share) => req('POST', `/api/kits/${kitId}/share/preview`, { share }),
+  importShare: (kitId, share) => req('POST', `/api/kits/${kitId}/share/import`, { share }),
+  shareZipInfo: (kitId) => req('GET', `/api/kits/${kitId}/share-zip/info`),
+  shareZipUrl: (kitId) => `/api/kits/${kitId}/share-zip`,
+  newFromShare: async (file) => {
+    const res = await fetch('/api/share/new-kit', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
+    return data;
+  },
   aiStatus: () => req('GET', '/api/ai/status'),
   aiJobs: (kitId) => req('GET', '/api/ai/jobs' + (kitId ? `?kitId=${kitId}` : '')),
   enqueueAi: (kitIds, options) => req('POST', '/api/ai/jobs', { kitIds, options }),

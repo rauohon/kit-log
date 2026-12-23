@@ -5,7 +5,7 @@
 // Throwing away a runner that still has parts is the most expensive mistake this app can cause,
 // so "버려도 됨" is only definite after a person confirmed the runner.
 import { tx, nowIso } from './db.js';
-import { validateResult, parsePart, fixRunnerSplit, runnerKey } from './parsejson.js';
+import { validateResult, parsePart, fixRunnerSplit, fixRunnerWord, runnerKey } from './parsejson.js';
 import { getKit } from './kits.js';
 
 const fail = (status, msg, extra = {}) => Object.assign(new Error(msg), { status, ...extra });
@@ -13,7 +13,7 @@ const in01 = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <
 const sectionOf = (stepNo) => (stepNo.includes('-') ? stepNo.split('-')[0] : null);
 export const naturalCmp = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 // part label as printed: runner names with a digit use "-" (D1-3), others don't (A13)
-export const partLabel = (runner, no) => (/\d/.test(runner) ? `${runner}-${no}` : `${runner}${no}`);
+export const partLabel = (runner, no) => (/^[A-Z]+$/.test(runner) ? `${runner}${no}` : `${runner}-${no}`);
 
 // A kit can bundle several products (main kit + aftermarket parts + etching). Each product has its
 // own runners "A", "B"…, so runners live in a "parts scope": NULL = shared by the kit, or a document id.
@@ -49,10 +49,11 @@ function ensureRunner(db, kitId, scope, name) {
 
 // "H4","H4","E3" → [{runner:'H', partNo:4, qty:2}, {runner:'E', partNo:3, qty:1}]
 // known: runner names the manual lists for its sections (runnerKey'd) — restores a dropped hyphen (P116 → P1-16)
-function aggregateParts(list, known = new Set()) {
+// listed: the runners printed for the section this step is in — restores a shortened name (D16 → BASED16)
+function aggregateParts(list, known = new Set(), listed = null) {
   const m = new Map();
   for (const raw of list) {
-    const p = fixRunnerSplit(parsePart(raw), known);
+    const p = fixRunnerWord(fixRunnerSplit(parsePart(raw), known), listed);
     if (!p) throw fail(400, `부품 표기를 읽을 수 없습니다: ${JSON.stringify(raw)} (예: "A13", "D1-1")`);
     const key = `${p.runner}|${p.partNo}`;
     if (m.has(key)) m.get(key).qty++;
@@ -62,9 +63,9 @@ function aggregateParts(list, known = new Set()) {
 }
 
 // parts go to the shared scope first; rehomeRunners() moves them to their document's scope
-function insertStepParts(db, kitId, stepId, parts, known) {
+function insertStepParts(db, kitId, stepId, parts, known, listed) {
   const ins = db.prepare('INSERT INTO step_part (step_id, runner_id, part_no, qty) VALUES (?, ?, ?, ?)');
-  for (const p of aggregateParts(parts, known)) ins.run(stepId, ensureRunner(db, kitId, null, p.runner), p.partNo, p.qty);
+  for (const p of aggregateParts(parts, known, listed)) ins.run(stepId, ensureRunner(db, kitId, null, p.runner), p.partNo, p.qty);
 }
 
 // Put every step's parts on the runners of its document's scope, set copies from the manuals'
@@ -95,6 +96,17 @@ function knownRunners(db, kitId, pages = []) {
   const lists = db.prepare('SELECT runners FROM assembly_section WHERE kit_id = ? AND runners IS NOT NULL').all(kitId).map((r) => JSON.parse(r.runners));
   for (const { pg } of pages) for (const s of pg.sections ?? []) lists.push(s.runners ?? []);
   return new Set(lists.flat().map(runnerKey));
+}
+
+// Runners printed for the section a page belongs to: the lists on the nearest page at or before it, in the
+// same document. null when the manual has no such list there.
+function listedRunners(db, docId, pageNo) {
+  const rows = db.prepare(
+    `SELECT s.runners, p.page_no FROM assembly_section s JOIN page p ON p.id = s.page_id
+     WHERE s.document_id = ? AND s.runners IS NOT NULL AND s.runners <> '[]' AND p.page_no <= ? ORDER BY p.page_no DESC`,
+  ).all(docId, pageNo);
+  const near = rows.filter((r) => r.page_no === rows[0].page_no);
+  return near.length ? new Set(near.flatMap((r) => JSON.parse(r.runners)).map(runnerKey)) : null;
 }
 
 // Re-key parts already saved with a dropped hyphen ("P116" stored as runner P, part 116 → P1-16), and their
@@ -139,7 +151,8 @@ function pruneRunners(db, kitId) {
   ).run(kitId);
 }
 
-export function importParts(db, kitId, json) {
+// asIs: checked data (a share file) — keep the part names, no repair of model slips
+export function importParts(db, kitId, json, { asIs = false } = {}) {
   const kit = getKit(db, kitId);
   if (!kit) throw fail(404, 'not found');
   const r = validateResult(kit, 'parts', json);
@@ -178,7 +191,7 @@ export function importParts(db, kitId, json) {
     stats.removed = gone.length;
     stats.lostDone = gone.filter((s) => s.completed).length;
 
-    const known = knownRunners(db, kitId, pages);
+    const known = asIs ? undefined : knownRunners(db, kitId, pages);
     const upSection = db.prepare(
       `INSERT INTO assembly_section (kit_id, document_id, section, title, runners, page_id) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (document_id, section) DO UPDATE SET title = excluded.title, runners = excluded.runners, page_id = excluded.page_id`,
@@ -191,11 +204,14 @@ export function importParts(db, kitId, json) {
         const runners = (s.runners ?? []).map((x) => x.trim().toUpperCase());
         upSection.run(kitId, doc.id, s.section.trim(), s.title?.trim() || null, s.runners ? JSON.stringify(runners) : null, page.id);
       }
+    }
+    for (const { pg, doc, page } of pages) {
+      const listed = asIs ? null : listedRunners(db, doc.id, page.page_no);
       pg.steps.forEach((st, i) => {
         const no = st.step.trim();
         const hasPos = in01(st.x) && in01(st.y);
         const stepId = Number(insStep.run(kitId, page.id, sectionOf(no), no, st.repeat ?? 1, i, hasPos ? st.x : null, hasPos ? st.y : null).lastInsertRowid);
-        insertStepParts(db, kitId, stepId, st.parts, known);
+        insertStepParts(db, kitId, stepId, st.parts, known, listed);
         if (doneByKey.has(key(doc.id, no))) {
           insDone.run(stepId, doneByKey.get(key(doc.id, no)) ?? now);
           stats.keptDone++;

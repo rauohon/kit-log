@@ -317,8 +317,12 @@ export function migrate(db) {
   }
 }
 
+// All or nothing. A tx inside a tx is part of the outer one.
+const inTx = new WeakSet();
 export function tx(db, fn) {
+  if (inTx.has(db)) return fn();
   db.exec('BEGIN');
+  inTx.add(db);
   try {
     const r = fn();
     db.exec('COMMIT');
@@ -326,6 +330,8 @@ export function tx(db, fn) {
   } catch (e) {
     db.exec('ROLLBACK');
     throw e;
+  } finally {
+    inTx.delete(db);
   }
 }
 

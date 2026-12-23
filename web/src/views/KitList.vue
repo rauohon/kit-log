@@ -214,7 +214,7 @@ async function applyBulk() {
 
   <div v-if="loaded && !kits.length && !anyFilter" class="card">
     <h2>아직 등록된 키트가 없습니다</h2>
-    <p class="muted">매뉴얼 폴더를 훑어서 키트 목록을 한 번에 만들 수 있습니다.</p>
+    <p class="muted">매뉴얼 폴더를 훑어서 키트 목록을 한 번에 만들 수 있습니다. 다른 사람에게 받은 공유 파일도 여기서 등록합니다.</p>
     <router-link to="/import"><button class="primary">폴더 가져오기</button></router-link>
   </div>
 

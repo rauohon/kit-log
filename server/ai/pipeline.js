@@ -243,6 +243,10 @@ export async function analyzeKit(ctx, kitId, options = {}) {
             if (parsePart(raw)) parts.push(String(raw).trim().toUpperCase().replace(/\s+/g, ''));
             else warn(`${label(it)} ${raws[si] === '+' ? CONT : String(st.step).trim()}: 부품 표기를 읽지 못해 뺐습니다 (${JSON.stringify(raw)})`);
           }
+          // numbers printed without a runner name: they look like sub-assembly references, so say it when nothing else is left
+          if (!parts.length && st.parts?.length && st.parts.every((x) => /^\s*\d+\s*$/.test(String(x)))) {
+            warn(`${label(it)} ${raws[si] === '+' ? CONT : String(st.step).trim()}: 런너 이름이 없는 번호만 있어 부품을 뺐습니다 (${st.parts.join(', ')}). 직접 확인하세요`);
+          }
           const point = Array.isArray(st.point_2d) && st.point_2d.length === 2 ? st.point_2d : null;
           return { raw: raws[si], repeat: Number.isInteger(st.repeat) && st.repeat >= 1 ? st.repeat : 1, parts, point };
         });

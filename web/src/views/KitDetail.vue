@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { api, BUILD_LABEL, SCAN_LABEL, PARSE_LABEL, mb } from '../api.js';
 import TagInput from '../components/TagInput.vue';
 import AiPanel from '../components/AiPanel.vue';
+import SharePanel from '../components/SharePanel.vue';
 
 const props = defineProps({ id: Number });
 const router = useRouter();
@@ -198,6 +199,7 @@ const flash = ref('');
       </details>
     </div>
 
+    <SharePanel v-if="kit.documents.length" :key="kit.id" :kit="kit" @saved="load" />
     <AiPanel v-if="kit.documents.length" :kit="kit" @saved="load" />
 
     <div v-for="(d, i) in kit.documents" :key="d.id" class="card">

@@ -1,8 +1,13 @@
 // HTTP API + built web app. Listens on localhost only.
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import { PROJECT_ROOT, saveConfig } from './config.js';
+import { exportShare, previewShare, importShare } from './share.js';
+import { shareZipInfo, openShareZip, importShareZip, safeFileName, MAX_BYTES } from './sharezip.js';
 import { scanRoot } from './scan.js';
 import {
   importKit, registeredPaths, listKits, getKit, updateKit, deleteKit,
@@ -229,6 +234,38 @@ export function createApp(ctx) {
   app.patch('/api/part-spots/:id', (req, res) => res.json(movePartSpot(ctx.db, num(req.params.id), req.body ?? {})));
   app.delete('/api/part-spots/:id', (req, res) => res.json(deletePartSpot(ctx.db, num(req.params.id))));
   app.put('/api/runners/:id/confirm', (req, res) => res.json(confirmRunner(ctx.db, num(req.params.id), req.body?.max ?? null)));
+
+  // ---- share file: checked data (share.js), with the manual if wanted (sharezip.js) ----
+  app.get('/api/kits/:id/share', (req, res) => res.json(exportShare(ctx.db, num(req.params.id))));
+  app.post('/api/kits/:id/share/preview', (req, res) => res.json(previewShare(ctx.db, num(req.params.id), req.body?.share)));
+  app.post('/api/kits/:id/share/import', (req, res) =>
+    res.json(importShare(ctx.db, num(req.params.id), req.body?.share, { backupDir: path.join(ctx.config.dataDirAbs, 'backup') })));
+
+  app.get('/api/kits/:id/share-zip/info', wrap(async (req, res) => res.json(await shareZipInfo(ctx.db, requireRoot(), num(req.params.id)))));
+  app.get('/api/kits/:id/share-zip', wrap(async (req, res) => {
+    const z = await openShareZip(ctx.db, requireRoot(), num(req.params.id));
+    res.attachment(`${safeFileName(z.name, 'kit')}.kitlog.zip`);
+    res.set({ 'Content-Length': String(z.bytes), 'Cache-Control': 'no-store' });
+    // a failure half way cuts the download: the browser reports it, the length does not match
+    await pipeline(z.stream, res).catch((e) => console.error('share-zip:', e.message));
+  }));
+  // The zip as the raw body. octet-stream only: another web page cannot send that here without a CORS check.
+  app.post('/api/share/new-kit', wrap(async (req, res) => {
+    if (!req.is('application/octet-stream')) throw Object.assign(new Error('application/octet-stream required'), { status: 415 });
+    const r = requireRoot();
+    const tmpDir = path.join(ctx.config.dataDirAbs, 'tmp');
+    fs.mkdirSync(tmpDir, { recursive: true });
+    const tmp = path.join(tmpDir, `share-${randomUUID()}.zip`);
+    let n = 0;
+    const cap = new Transform({ transform(c, _, cb) { n += c.length; cb(n > MAX_BYTES ? Object.assign(new Error('파일이 너무 큽니다'), { status: 413 }) : null, c); } });
+    try {
+      await pipeline(req, cap, fs.createWriteStream(tmp, { flags: 'wx' }));
+      res.json(await importShareZip(ctx.db, r, tmp));
+    } finally {
+      // not fs.rmSync: Node 24 on Windows crashes the whole process on a path with Korean letters
+      await fs.promises.rm(tmp, { force: true });
+    }
+  }));
 
   // ---- local AI analysis (background queue, server/ai/) ----
   const jobs = () => ctx.jobs ?? (() => { throw Object.assign(new Error('AI 작업 대기열이 꺼져 있습니다'), { status: 503 }); })();

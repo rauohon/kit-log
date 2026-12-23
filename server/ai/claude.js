@@ -15,7 +15,9 @@ import { AiUnavailable, AiBadAnswer } from './ollama.js';
 // $ per 1M tokens (input, output), Anthropic API list prices as of 2026-11-03. Only for the
 // run summary — the API bill is what counts.
 const PRICE = {
+  'claude-opus-5-6': [4, 20],
   'claude-opus-5-5': [4, 20],
+  'claude-sonnet-5-6': [2, 10],
   'claude-sonnet-5-5': [2, 10],
   'claude-haiku-5-5': [0.1, 0.5],
 };
@@ -108,6 +110,7 @@ export function claudeClient({ apiKey, model = DEFAULT_CLAUDE_MODEL, effort = 'l
     totals.cacheWrite += u.cache_creation_input_tokens ?? 0;
 
     if (msg.stop_reason === 'refusal') throw new AiBadAnswer('Claude가 이 이미지에 답하지 않았습니다');
+    if (msg.stop_reason === 'schema_enforcement_failed') throw new AiBadAnswer('AI 답이 정해진 형식에 맞지 않습니다'); // 5.6 models
     const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
     try {
       return JSON.parse(text);

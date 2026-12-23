@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { validateResult, parsePart, fixRunnerSplit, runnerKey, summaryToJson } from './parsejson.js';
+import { validateResult, parsePart, fixRunnerSplit, fixRunnerWord, runnerKey, summaryToJson } from './parsejson.js';
 
 // Real extraction results from the 2026-11-17 AI trial (MGSD Wing Zero EW), see docs §06.
 const decalFixture = JSON.parse(fs.readFileSync(new URL('./fixtures/wing-decal-p16.json', import.meta.url), 'utf8'));
@@ -157,4 +157,20 @@ test('a real AI answer from a separate chat (Chinese/diamond-style decal page) v
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.warnings, []);
   assert.equal(r.summary.decals, 58);
+});
+
+test('parsePart reads runner names that are words', () => {
+  for (const s of ['BaseD⑯', 'BaseD-16', 'Base D 16', 'BASE-D-16', 'ＢａｓｅＤ－１６']) assert.deepEqual(parsePart(s), { runner: 'BASED', partNo: 16 }, s);
+  assert.deepEqual(parsePart('PCB–5'), { runner: 'PCB', partNo: 5 });
+  assert.deepEqual(parsePart('部品D-3'), { runner: '部品D', partNo: 3 });
+  assert.equal(parsePart('03-5'), null); // a sub-assembly reference
+});
+
+test('fixRunnerWord restores a shortened word runner only when the section list settles it', () => {
+  const list = new Set(['A2', 'P2', 'BASED', 'BASEE']);
+  assert.equal(fixRunnerWord(parsePart('D16'), list).runner, 'BASED');
+  assert.equal(fixRunnerWord(parsePart('A2-13'), list).runner, 'A2');
+  assert.equal(fixRunnerWord(parsePart('D16'), new Set(['D', 'BASED'])).runner, 'D');
+  assert.equal(fixRunnerWord(parsePart('W5'), new Set(['ZW'])).runner, 'W');
+  assert.equal(fixRunnerWord(parsePart('D16'), null).runner, 'D');
 });
