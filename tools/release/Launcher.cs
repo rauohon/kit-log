@@ -2,8 +2,13 @@
 // server is ready, and sits in the tray until the user quits. Built by build.mjs with the C# compiler
 // that ships with Windows (.NET Framework 4, C# 5 syntax only).
 //
-// Records live in %LOCALAPPDATA%\Kitlog, not next to the program. For trial runs:
-// KITLOG_HOME (another records folder), KITLOG_PORT, KITLOG_NO_BROWSER=1.
+// Records live in %LOCALAPPDATA%\Kitlog, not next to the program. KITLOG_HOME and KITLOG_PORT change
+// the records folder and the port. Only one Kitlog runs per user, wherever it is started from, except
+// for trial runs: KITLOG_TRIAL=1 (one per records folder, marked in the tray), KITLOG_NO_BROWSER=1.
+//
+// Used by Updater.cs, so every later version has to know them too:
+//   --selftest <file>      start, answer a few requests, write "ok" to the file, quit; shows nothing
+//   --after-update <pid>   wait for the old version to quit, then start without opening the browser
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -17,23 +22,41 @@ static class Launcher
 {
     const int PortInUse = 98; // server/index.js
     static readonly object logLock = new object();
+    static readonly bool trial = Environment.GetEnvironmentVariable("KITLOG_TRIAL") == "1";
     static string home, logPath, url;
     static Process server;
     static NotifyIcon tray;
     static SynchronizationContext ui;
-    static bool quitting, picking;
+    static bool quitting, picking, restarted;
+    static volatile bool swapping;
+    static string selfTest;
+
+    public static string Home { get { return home; } }
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         Application.EnableVisualStyles();
         home = Environment.GetEnvironmentVariable("KITLOG_HOME");
         if (string.IsNullOrEmpty(home))
             home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kitlog");
         home = Path.GetFullPath(home);
+        if (args.Length == 2 && args[0] == "--selftest")
+        {
+            selfTest = args[1];
+            Run(null);
+            return;
+        }
+        if (args.Length == 2 && args[0] == "--after-update")
+        {
+            restarted = true;
+            try { Process.GetProcessById(int.Parse(args[1])).WaitForExit(30000); }
+            catch (Exception) { } // already gone
+        }
 
-        // one per records folder; starting it again just opens the browser
-        string id = "Kitlog-" + Convert.ToBase64String(Encoding.UTF8.GetBytes(home.ToLowerInvariant())).Replace('/', '_');
+        // starting it again just opens the browser
+        string one = trial ? home : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kitlog");
+        string id = "Kitlog-" + Convert.ToBase64String(Encoding.UTF8.GetBytes(one.ToLowerInvariant())).Replace('/', '_');
         if (id.Length > 200) id = id.Substring(id.Length - 200);
         bool first;
         using (var again = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + id, out first))
@@ -47,25 +70,33 @@ static class Launcher
     {
         string app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
         string node = Path.Combine(app, "node.exe");
-        if (!File.Exists(node))
-        {
-            Error("프로그램 파일(app 폴더)을 찾을 수 없습니다.\n\n받은 zip 파일의 압축을 모두 푼 다음, 풀린 폴더에서 Kitlog.exe를 실행하세요.");
-            return;
-        }
         try
         {
             Directory.CreateDirectory(home);
             logPath = Path.Combine(home, "kitlog.log");
-            File.WriteAllText(logPath, "", new UTF8Encoding(false));
+            if (!restarted) File.WriteAllText(logPath, "", new UTF8Encoding(false)); // after an update keep how it went
         }
         catch (Exception e)
         {
             Error("기록 폴더를 만들 수 없습니다.\n" + home + "\n\n" + e.Message);
             return;
         }
+        try { Updater.Recover(); }
+        catch (Exception e) { Log("update: " + e); }
+        if (!File.Exists(node))
+        {
+            Error("프로그램 파일(app 폴더)을 찾을 수 없습니다.\n\n받은 zip 파일의 압축을 모두 푼 다음, 풀린 폴더에서 Kitlog.exe를 실행하세요.");
+            return;
+        }
 
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         ui = SynchronizationContext.Current;
+        if (selfTest != null)
+        {
+            StartServer(app, node);
+            Application.Run();
+            return;
+        }
 
         var menu = new ContextMenuStrip();
         var open = menu.Items.Add("Kitlog 열기", null, delegate { OpenBrowser(); });
@@ -75,7 +106,7 @@ static class Launcher
         menu.Items.Add("끝내기", null, delegate { Quit(); });
         tray = new NotifyIcon();
         tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        tray.Text = "Kitlog 시작하는 중";
+        tray.Text = Name + " 시작하는 중";
         tray.ContextMenuStrip = menu;
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) OpenBrowser(); };
         tray.Visible = true;
@@ -88,9 +119,16 @@ static class Launcher
             return;
         }
         ThreadPool.RegisterWaitForSingleObject(again, delegate { ui.Post(delegate { OpenBrowser(); }, null); }, null, -1, false);
+        Updater.CleanUpLater();
+        var hourly = new System.Windows.Forms.Timer();
+        hourly.Interval = 5000; // the first look, then every hour whether a day has passed
+        hourly.Tick += delegate { hourly.Interval = 3600000; Updater.CheckIfDue(); };
+        hourly.Start();
         Application.Run();
         tray.Dispose();
     }
+
+    static string Name { get { return trial ? "Kitlog (시험용)" : "Kitlog"; } }
 
     static void StartServer(string app, string node)
     {
@@ -108,7 +146,7 @@ static class Launcher
             p.EnvironmentVariables["KITLOG_DOCUMENTS"] = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         p.EnvironmentVariables.Remove("NODE_OPTIONS");
 
-        server = new Process();
+        var started = server = new Process();
         server.StartInfo = p;
         server.EnableRaisingEvents = true;
         server.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
@@ -120,11 +158,16 @@ static class Launcher
                 ui.Post(delegate { PickFolder(start); }, null);
                 return;
             }
+            if (e.Data.StartsWith("KITLOG-UPDATE "))
+            {
+                Updater.Command(e.Data.Substring(14).Trim());
+                return;
+            }
             Log(e.Data);
             if (url == null && e.Data.StartsWith("Kitlog: http")) ui.Post(delegate { Ready(e.Data.Substring(8).Trim()); }, null);
         };
         server.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
-        server.Exited += delegate { ui.Post(delegate { ServerExited(); }, null); };
+        server.Exited += delegate { ui.Post(delegate { if (started == server) ServerExited(); }, null); };
         server.Start();
         server.BeginOutputReadLine();
         server.BeginErrorReadLine();
@@ -133,7 +176,20 @@ static class Launcher
     static void Ready(string address)
     {
         url = address;
-        tray.Text = "Kitlog 실행 중";
+        if (selfTest != null)
+        {
+            ThreadPool.QueueUserWorkItem(delegate { string said = Probe(address); ui.Post(delegate { EndSelfTest(said); }, null); });
+            return;
+        }
+        tray.Text = Name + " 실행 중";
+        Updater.Push();
+        if (restarted)
+        {
+            // the page that asked for the update loads again by itself
+            restarted = false;
+            if (!swapFailed) tray.ShowBalloonTip(10000, "Kitlog " + Updater.Current, "새 버전으로 바뀌었습니다.", ToolTipIcon.None);
+            return;
+        }
         // once: closing the browser does not quit the program, so say where it is
         string seen = Path.Combine(home, "tray-note-shown");
         if (!File.Exists(seen))
@@ -151,23 +207,95 @@ static class Launcher
         catch (Exception) { Error("브라우저를 열지 못했습니다. 브라우저 주소창에 직접 입력하세요.\n\n" + url); }
     }
 
-    static void Quit()
+    // Does the server answer, with the records it was given?
+    static string Probe(string address)
     {
+        try
+        {
+            using (var web = new System.Net.WebClient())
+            {
+                web.Proxy = null;
+                web.Encoding = Encoding.UTF8;
+                string at = "http://127.0.0.1:" + new Uri(address).Port;
+                web.DownloadString(at + "/api/config");
+                web.DownloadString(at + "/api/kits");
+                return web.DownloadString(at + "/").Contains("id=\"app\"") ? "ok" : "no page";
+            }
+        }
+        catch (Exception e) { return e.Message; }
+    }
+
+    static void EndSelfTest(string said)
+    {
+        if (quitting) return;
         quitting = true;
-        tray.Visible = false;
+        CloseServer();
+        File.WriteAllText(selfTest, said);
+        Application.Exit();
+    }
+
+    // ---- for Updater.cs, called from its thread ----
+
+    static bool swapFailed;
+
+    public static void Send(string line)
+    {
+        ui.Post(delegate
+        {
+            try { server.StandardInput.WriteLine(line); server.StandardInput.Flush(); }
+            catch (Exception) { } // no server right now; Ready sends the state again
+        }, null);
+    }
+
+    public static void StopServer()
+    {
+        swapping = true;
+        CloseServer();
+    }
+
+    public static void RestartServer()
+    {
+        ui.Post(delegate
+        {
+            url = null;
+            restarted = swapFailed = true;
+            string app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
+            try { StartServer(app, Path.Combine(app, "node.exe")); }
+            catch (Exception e) { Log(e.ToString()); Error("Kitlog가 멈췄습니다. Kitlog.exe를 다시 실행하세요."); Environment.Exit(1); }
+            swapping = false;
+        }, null);
+    }
+
+    public static void Leave()
+    {
+        ui.Send(delegate { tray.Dispose(); }, null);
+        Environment.Exit(0);
+    }
+
+    static void CloseServer()
+    {
         try
         {
             server.StandardInput.Close();
-            if (!server.WaitForExit(5000)) server.Kill();
+            if (!server.WaitForExit(5000)) { server.Kill(); server.WaitForExit(5000); }
         }
         catch (Exception) { } // already gone
+    }
+
+    static void Quit()
+    {
+        if (swapping) return; // a few seconds; files are being moved
+        quitting = true;
+        tray.Visible = false;
+        CloseServer();
         if (picking) Environment.Exit(0); // the folder window would keep us alive
         Application.Exit();
     }
 
     static void ServerExited()
     {
-        if (quitting) return;
+        if (quitting || swapping) return;
+        if (selfTest != null) { EndSelfTest("server exited: " + server.ExitCode); return; }
         quitting = true;
         tray.Visible = false;
         if (server.ExitCode == PortInUse)
@@ -228,7 +356,7 @@ static class Launcher
         if (joined) AttachThreadInput(me, front, false);
     }
 
-    static void Log(string line)
+    public static void Log(string line)
     {
         lock (logLock)
         {
@@ -238,6 +366,7 @@ static class Launcher
 
     static void Error(string text)
     {
+        if (selfTest != null) { File.WriteAllText(selfTest, text); return; }
         MessageBox.Show(text, "Kitlog", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 }

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
+import { buildLauncher, zipFolder } from './pack.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HERE = path.join(ROOT, 'tools', 'release');
@@ -43,6 +44,8 @@ for (const d of ['web', 'types', 'image_decoders', 'build']) await fs.promises.r
 for (const e of fs.readdirSync(path.join(APP, 'node_modules'), { recursive: true, withFileTypes: true })) {
   if (e.isFile() && /\.(map|d\.[cm]?ts)$/.test(e.name)) fs.unlinkSync(path.join(e.parentPath, e.name));
 }
+
+await fs.promises.rm(path.join(APP, 'node_modules', '@anthropic-ai', 'sdk', 'src'), { recursive: true, force: true }); // also the longest paths
 
 // ---- Node, checked against the published hash ----
 const nodeName = `node-${process.version}-win-x64`;
@@ -96,25 +99,11 @@ const ico = path.join(CACHE, 'kitlog.ico');
 fs.writeFileSync(ico, Buffer.concat([head, ...images]));
 
 // ---- launcher ----
-const info = path.join(CACHE, 'AssemblyInfo.cs');
-fs.writeFileSync(info, `using System.Reflection;
-[assembly: AssemblyTitle("Kitlog")]
-[assembly: AssemblyProduct("Kitlog")]
-[assembly: AssemblyVersion("${version}.0")]
-[assembly: AssemblyFileVersion("${version}.0")]
-`);
-run(sys('Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'), [
-  '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001', '/warnaserror+',
-  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
-  `/win32icon:${ico}`, `/out:${path.join(STAGE, 'Kitlog.exe')}`, path.join(HERE, 'Launcher.cs'), info,
-]);
+buildLauncher(version, path.join(STAGE, 'Kitlog.exe'), CACHE);
 // BOM + CRLF so any Notepad shows the Korean text right
 fs.writeFileSync(path.join(STAGE, '사용 안내.txt'), '\ufeff' + fs.readFileSync(path.join(HERE, 'guide.txt'), 'utf8').replace(/\r?\n/g, '\r\n'));
 
-// ---- zip (.NET marks non-ASCII names as UTF-8; tar.exe does not) ----
+// ---- zip ----
 const zip = path.join(OUT, `Kitlog-${version}-win-x64.zip`);
-await fs.promises.rm(zip, { force: true });
-run('powershell.exe', ['-NoProfile', '-Command',
-  "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory($env:SRC, $env:DST, 'Optimal', $true, [Text.Encoding]::UTF8)"],
-  { env: { ...process.env, SRC: STAGE, DST: zip } });
+await zipFolder(STAGE, zip);
 console.log(`\n${zip}\n${(fs.statSync(zip).size / 1e6).toFixed(1)} MB  SHA-256 ${sha256(zip)}`);

@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted } from 'vue';
 import { autoAi, checkAi } from './useAi.js';
+import UpdateButton from './components/UpdateButton.vue';
 onMounted(checkAi);
 </script>
 
@@ -13,6 +14,7 @@ onMounted(checkAi);
       <router-link to="/import">키트 추가</router-link>
       <router-link v-if="autoAi" to="/ai">AI 작업</router-link>
     </nav>
+    <UpdateButton />
   </header>
   <main :class="{ wide: $route.meta.wide }">
     <!-- key by path: /kits/9 → /kits/12 must not reuse the old kit page state (open panels, selections) -->

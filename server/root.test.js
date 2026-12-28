@@ -98,3 +98,39 @@ test('the Windows folder window: one at a time, Korean paths, cancel, only from 
   const plain = await serve(t);
   assert.equal((await plain.call('POST', '/api/pick-folder', {})).status, 404);
 });
+
+test('updates: state from Kitlog.exe, commands to it, records copied for the trial start', async (t) => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const l = connectLauncher({ input, output, onGone() {} });
+  const { ctx, call } = await serve(t, { launcher: l });
+  const tick = () => new Promise((r) => setTimeout(r, 50));
+  const say = async (s) => { input.write(`\ufeffUPDATE ${Buffer.from(JSON.stringify(s)).toString('base64')}\r\n`); await tick(); };
+  const heard = () => output.read()?.toString() ?? '';
+  assert.equal((await call('GET', '/api/update')).body, null, 'nothing before the launcher has spoken');
+  await say({ current: '0.1.2', phase: 'none', version: '', pct: 0, error: '확인하지 못했습니다' });
+  assert.equal((await call('GET', '/api/update')).body.error, '확인하지 못했습니다');
+  const c = (await call('POST', '/api/update/check', {})).body;
+  assert.deepEqual([c.phase, c.error, heard()], ['checking', '', 'KITLOG-UPDATE check\n']);
+  await call('POST', '/api/update/check', {});
+  assert.equal(heard(), '', 'busy: not asked twice');
+
+  await say({ current: '0.1.2', phase: 'available', version: '0.1.3', pct: 0, error: '' });
+  ctx.db.prepare("INSERT INTO kit (id, name, created_at, updated_at) VALUES (1, '키트', '', '')").run();
+  ctx.db.prepare("INSERT INTO ai_job (kit_id, status, created_at) VALUES (1, 'queued', '')").run();
+  assert.equal((await call('POST', '/api/update/install', {})).status, 409, 'an analysis would be lost');
+  ctx.db.prepare("UPDATE ai_job SET status = 'done'").run();
+  assert.equal((await call('POST', '/api/update/install', {})).body.phase, 'download');
+  assert.equal(heard(), 'KITLOG-UPDATE install\n');
+  const copy = openDb(path.join(HOME, 'update-test', 'data', 'kitlog.db'));
+  assert.equal(copy.prepare('SELECT name FROM kit').get().name, '키트');
+  copy.close();
+  await call('POST', '/api/update/cancel', {});
+  assert.equal(heard(), 'KITLOG-UPDATE cancel\n');
+
+  assert.equal((await call('POST', '/api/update/check', '{}', 'text/plain')).status, 415);
+  assert.equal((await call('POST', '/api/update/format', {})).status, 404);
+  const plain = await serve(t);
+  assert.equal((await plain.call('GET', '/api/update')).body, null, 'start.bat');
+  assert.equal((await plain.call('POST', '/api/update/check', {})).status, 404);
+});

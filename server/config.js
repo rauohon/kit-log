@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HOME = process.env.KITLOG_HOME ? path.resolve(process.env.KITLOG_HOME) : PROJECT_ROOT;
+export const HOME = process.env.KITLOG_HOME ? path.resolve(process.env.KITLOG_HOME) : PROJECT_ROOT;
 const CONFIG_PATH = path.join(HOME, 'config.json');
 
 const DEFAULTS = {

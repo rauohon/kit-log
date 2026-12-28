@@ -30,5 +30,6 @@ if (process.env.KITLOG_LAUNCHER) {
     db.close();
     process.exit(0);
   };
-  ctx.pickFolder = connectLauncher({ input: process.stdin, output: process.stdout, onGone }).pickFolder;
+  ctx.launcher = connectLauncher({ input: process.stdin, output: process.stdout, onGone });
+  ctx.pickFolder = ctx.launcher.pickFolder;
 }

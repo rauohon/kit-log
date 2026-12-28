@@ -15,6 +15,8 @@ export const api = {
   setRoot: (manualRoot, force = false) => req('PUT', '/api/config', { manualRoot, force }),
   folders: (path) => req('GET', '/api/folders' + (path ? '?path=' + encodeURIComponent(path) : '')),
   pickFolder: (start) => req('POST', '/api/pick-folder', { start }), // → { path }, null = cancelled
+  update: () => req('GET', '/api/update'), // null = not started by Kitlog.exe
+  updateDo: (command) => req('POST', `/api/update/${command}`, {}), // check | install | cancel
   scan: (dir) => req('GET', '/api/import/scan' + (dir ? '?dir=' + encodeURIComponent(dir) : '')),
   importKit: (cand) => req('POST', '/api/import/kit', cand),
   kits: (params = {}) => req('GET', '/api/kits?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v))),

@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import express from 'express';
-import { PROJECT_ROOT, saveConfig } from './config.js';
+import { PROJECT_ROOT, HOME, saveConfig } from './config.js';
+import { copyForTrial } from './trial.js';
 import { exportShare, previewShare, importShare } from './share.js';
 import { shareZipInfo, openShareZip, importShareZip, safeFileName, MAX_BYTES } from './sharezip.js';
 import { scanRoot } from './scan.js';
@@ -91,6 +92,20 @@ export function createApp(ctx) {
     if (!req.is('application/json')) throw Object.assign(new Error('application/json required'), { status: 415 });
     if (!ctx.pickFolder) throw Object.assign(new Error('Kitlog.exe로 켰을 때만 쓸 수 있습니다'), { status: 404 });
     res.json({ path: await ctx.pickFolder(cleanPath(String(req.body?.start ?? ''))) });
+  }));
+
+  // Updates are done by Kitlog.exe; null = started without it (start.bat), then there is nothing to offer.
+  app.get('/api/update', (req, res) => res.json(ctx.launcher?.updateState() ?? null));
+  app.post('/api/update/:command', wrap(async (req, res) => {
+    localOnly(req);
+    if (!req.is('application/json')) throw Object.assign(new Error('application/json required'), { status: 415 });
+    const { command } = req.params;
+    if (!ctx.launcher || !['check', 'install', 'cancel'].includes(command)) throw Object.assign(new Error('Kitlog.exe로 켰을 때만 쓸 수 있습니다'), { status: 404 });
+    if (command === 'install' && ctx.launcher.updateState()?.phase === 'available') {
+      if (ctx.db.prepare("SELECT 1 FROM ai_job WHERE status IN ('queued', 'running') LIMIT 1").get()) throw Object.assign(new Error('AI 분석이 진행 중입니다. 끝난 뒤에 바꿔 주세요.'), { status: 409 });
+      await copyForTrial(ctx.db, HOME);
+    }
+    res.json(ctx.launcher.update(command));
   }));
 
   // Preview: re-point moved files first so renamed folders show as already registered.
