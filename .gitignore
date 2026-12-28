@@ -1,5 +1,6 @@
 node_modules/
 web/dist/
+/release/
 
 # personal: kit records, local settings (may hold an API key)
 data/

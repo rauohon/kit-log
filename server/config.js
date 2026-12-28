@@ -1,11 +1,14 @@
-// Local settings live in config.json at the project root (machine-specific, not shared).
+// Local settings live in config.json (machine-specific, not shared): at the project root, or in
+// KITLOG_HOME. The packaged app sets that to %LOCALAPPDATA%\Kitlog, so replacing the program folder
+// with a newer version keeps the records.
 // Paths and port are settings, not constants, so the app can later move to another host.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CONFIG_PATH = path.join(PROJECT_ROOT, 'config.json');
+const HOME = process.env.KITLOG_HOME ? path.resolve(process.env.KITLOG_HOME) : PROJECT_ROOT;
+const CONFIG_PATH = path.join(HOME, 'config.json');
 
 const DEFAULTS = {
   port: 4610,
@@ -31,7 +34,7 @@ export function loadConfig() {
   if (process.env.KITLOG_OLLAMA_MODEL) cfg.ollamaModel = process.env.KITLOG_OLLAMA_MODEL;
   if (process.env.KITLOG_AI_PROVIDER) cfg.aiProvider = process.env.KITLOG_AI_PROVIDER;
   if (process.env.KITLOG_CLAUDE_MODEL) cfg.claudeModel = process.env.KITLOG_CLAUDE_MODEL;
-  cfg.dataDirAbs = path.resolve(PROJECT_ROOT, cfg.dataDir);
+  cfg.dataDirAbs = path.resolve(HOME, cfg.dataDir);
   return cfg;
 }
 

@@ -1,4 +1,4 @@
-// Entry point: node server/index.js (start.bat does this and opens the browser).
+// Entry point: node server/index.js (start.bat and the packaged Kitlog.exe do this and open the browser).
 import path from 'node:path';
 import { loadConfig } from './config.js';
 import { openDb } from './db.js';
@@ -12,7 +12,23 @@ ctx.jobs = createJobRunner(ctx);
 ctx.jobs.start(); // picks up jobs left queued/running before the last shutdown
 const app = createApp(ctx);
 
-app.listen(config.port, config.host, () => {
-  console.log(`Kitlog: http://kitlog.localhost:${config.port}`);
+const server = app.listen(config.port, config.host, (err) => {
+  if (err) {
+    console.error(err.code === 'EADDRINUSE' ? `Port ${config.port} is already in use (is Kitlog already running?)` : err);
+    process.exit(err.code === 'EADDRINUSE' ? 98 : 1); // tools/release/Launcher.cs knows 98
+  }
+  console.log(`Kitlog: http://kitlog.localhost:${config.port}`); // the launcher waits for this line
   console.log(`  manual root: ${config.manualRoot || '(not set)'}`);
 });
+
+// Started by Kitlog.exe: our stdin is a pipe it holds, so its end means the launcher quit (or died).
+if (process.env.KITLOG_LAUNCHER) {
+  process.stdin.on('end', () => {
+    ctx.jobs.stop();
+    server.close();
+    db.close();
+    process.exit(0);
+  });
+  process.stdin.on('error', () => process.exit(0));
+  process.stdin.resume();
+}

@@ -2,7 +2,7 @@
 
 가지고 있는 프라모델 매뉴얼(PDF·사진)을 내 PC에서 보면서, 데칼을 어디까지 붙였는지와 런너의 부품을 얼마나 썼는지 기록하는 도구입니다.
 
-> 개인용으로 만들어 쓰던 것을 공개한 **개발 중** 버전(0.1)입니다. 설치 프로그램이 없어 Node.js가 필요하고, Windows 11에서만 써 봤습니다.
+> 개인용으로 만들어 쓰던 것을 공개한 **개발 중** 버전(0.1)입니다. Windows 11에서만 써 봤습니다.
 
 ## 할 수 있는 것
 
@@ -20,11 +20,18 @@
 
 ## 설치와 실행
 
-[Node.js](https://nodejs.org/) 22.13 이상이 필요합니다 (24에서 확인).
+### Windows (64비트)
 
-**Windows:** 저장소를 내려받아 `start.bat`을 더블클릭합니다. 처음에는 필요한 패키지를 받느라 시간이 걸립니다. 서버가 준비되기 전에 브라우저가 먼저 열리면 잠시 뒤 새로고침하세요.
+1. [Releases](https://github.com/rauohon/kit-log/releases)에서 `Kitlog-<버전>-win-x64.zip`을 받아 압축을 모두 풉니다. Node.js는 들어 있습니다.
+2. `Kitlog.exe`를 더블클릭하면 브라우저에 화면이 열립니다. 처음 한 번은 백신이 검사하느라 30초 넘게 걸릴 수 있습니다.
 
-**직접 실행:**
+- 코드 서명이 없어 "Windows의 PC 보호" 창이 뜰 수 있습니다. 이 저장소에서 받은 파일이면 **추가 정보 → 실행**을 누르세요.
+- 브라우저를 닫아도 계속 켜져 있습니다. 작업 표시줄 오른쪽의 Kitlog 아이콘을 누르면 다시 열리고, 오른쪽 클릭하면 **끝내기**가 있습니다.
+- 새 버전은 Kitlog를 끝내고 프로그램 폴더를 바꾸면 됩니다. 기록은 다른 곳에 있어 그대로 남습니다.
+
+### 소스로 실행
+
+[Node.js](https://nodejs.org/) 22.13 이상이 필요합니다 (24에서 확인). Windows에서는 `start.bat`을 더블클릭해도 됩니다.
 
 ```bash
 npm install
@@ -55,7 +62,7 @@ npm start
 ollama pull qwen3-vl:32b-instruct
 ```
 
-**Claude API:** 정확도와 키트당 비용을 아직 재지 않았습니다. 적은 쪽수의 키트로 먼저 시험해 보세요. 설정 화면이 없어 프로그램 폴더의 `config.json`에 직접 넣고 다시 실행해야 합니다. 이렇게 바꾸면 분석할 때 쪽 이미지가 Anthropic으로 전송됩니다.
+**Claude API:** 정확도와 키트당 비용을 아직 재지 않았습니다. 적은 쪽수의 키트로 먼저 시험해 보세요. 설정 화면이 없어 기록 폴더([설정과 데이터](#설정과-데이터))의 `config.json`에 직접 넣고 다시 실행해야 합니다. 이렇게 바꾸면 분석할 때 쪽 이미지가 Anthropic으로 전송됩니다.
 
 ```json
 {
@@ -85,6 +92,8 @@ ollama pull qwen3-vl:32b-instruct
 
 ## 설정과 데이터
 
+설정(`config.json`)과 기록(`data/`)은 `Kitlog.exe`로 쓰면 `%LOCALAPPDATA%\Kitlog`에, 소스로 실행하면 저장소 폴더에 있습니다. 둘은 서로 다른 기록입니다.
+
 설정은 `config.json`에 저장됩니다. 없으면 기본값으로 시작합니다.
 
 | 이름 | 기본값 | 뜻 |
@@ -103,6 +112,7 @@ ollama pull qwen3-vl:32b-instruct
 npm run dev:server   # API 서버 (4610)
 npm run dev:web      # 화면 (5173, API는 4610으로 연결)
 npm test
+npm run release      # Windows 배포용 zip 만들기 (release/)
 ```
 
 Node.js + Express + SQLite(`node:sqlite`), Vue 3 + Vite, PDF.js로 만들었습니다. 코드 주석에 나오는 `docs/` 문서는 개인 기획 메모라 저장소에 없습니다.

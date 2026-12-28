@@ -11,6 +11,7 @@
     "dev:server": "node --no-warnings=ExperimentalWarning --watch server/index.js",
     "dev:web": "vite",
     "build": "vite build",
+    "release": "node tools/release/build.mjs",
     "test": "node --no-warnings=ExperimentalWarning --test \"server/**/*.test.js\""
   },
   "dependencies": {
