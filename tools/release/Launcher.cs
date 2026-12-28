@@ -8,6 +8,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -20,7 +21,7 @@ static class Launcher
     static Process server;
     static NotifyIcon tray;
     static SynchronizationContext ui;
-    static bool quitting;
+    static bool quitting, picking;
 
     [STAThread]
     static void Main()
@@ -103,6 +104,8 @@ static class Launcher
         p.StandardOutputEncoding = p.StandardErrorEncoding = Encoding.UTF8;
         p.EnvironmentVariables["KITLOG_HOME"] = home;
         p.EnvironmentVariables["KITLOG_LAUNCHER"] = "1";
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KITLOG_DOCUMENTS")))
+            p.EnvironmentVariables["KITLOG_DOCUMENTS"] = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         p.EnvironmentVariables.Remove("NODE_OPTIONS");
 
         server = new Process();
@@ -111,6 +114,12 @@ static class Launcher
         server.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
         {
             if (e.Data == null) return;
+            if (e.Data.StartsWith("KITLOG-PICK ")) // server/launcher.js
+            {
+                string start = Decode(e.Data.Substring(12));
+                ui.Post(delegate { PickFolder(start); }, null);
+                return;
+            }
             Log(e.Data);
             if (url == null && e.Data.StartsWith("Kitlog: http")) ui.Post(delegate { Ready(e.Data.Substring(8).Trim()); }, null);
         };
@@ -152,6 +161,7 @@ static class Launcher
             if (!server.WaitForExit(5000)) server.Kill();
         }
         catch (Exception) { } // already gone
+        if (picking) Environment.Exit(0); // the folder window would keep us alive
         Application.Exit();
     }
 
@@ -167,6 +177,57 @@ static class Launcher
         Application.Exit();
     }
 
+    static string Decode(string s)
+    {
+        return s.Trim() == "-" ? "" : Encoding.UTF8.GetString(Convert.FromBase64String(s.Trim()));
+    }
+
+    static void PickFolder(string start)
+    {
+        string path = null;
+        picking = true;
+        try
+        {
+            // The browser is in front and Windows does not let us take over from it, so the window belongs
+            // to an invisible always-on-top one: it opens above the browser, on the screen in use.
+            using (var owner = new Form())
+            {
+                Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+                owner.FormBorderStyle = FormBorderStyle.None;
+                owner.ShowInTaskbar = false;
+                owner.Opacity = 0;
+                owner.TopMost = true;
+                owner.StartPosition = FormStartPosition.Manual;
+                owner.Bounds = new Rectangle(screen.Left + screen.Width / 2, screen.Top + screen.Height / 2, 1, 1);
+                owner.Show();
+                TakeFocus(owner.Handle);
+                path = FolderWindow.Show(owner.Handle, start, "매뉴얼을 모아 둔 폴더 고르기", "이 폴더로 정하기");
+            }
+        }
+        catch (Exception e) { Log("folder window: " + e); }
+        picking = false;
+        try
+        {
+            server.StandardInput.WriteLine("PICKED " + (path == null ? "-" : Convert.ToBase64String(Encoding.UTF8.GetBytes(path))));
+            server.StandardInput.Flush();
+        }
+        catch (Exception) { } // the server is gone; ServerExited tells the user
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+    static void TakeFocus(IntPtr h)
+    {
+        uint me = GetCurrentThreadId(), front = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+        bool joined = front != 0 && front != me && AttachThreadInput(me, front, true);
+        SetForegroundWindow(h);
+        if (joined) AttachThreadInput(me, front, false);
+    }
+
     static void Log(string line)
     {
         lock (logLock)
@@ -178,5 +239,79 @@ static class Launcher
     static void Error(string text)
     {
         MessageBox.Show(text, "Kitlog", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+}
+
+// The current Windows folder window (address bar, new folder, quick access). .NET Framework's own
+// FolderBrowserDialog is the old tree without an address bar.
+static class FolderWindow
+{
+    const uint PickFolders = 0x20, ForceFileSystem = 0x40, FileSystemPath = 0x80058000;
+
+    // null = cancelled
+    public static string Show(IntPtr owner, string start, string title, string ok)
+    {
+        var d = (IFileDialog)new FileOpenDialog();
+        try
+        {
+            uint o;
+            d.GetOptions(out o);
+            d.SetOptions(o | PickFolders | ForceFileSystem);
+            d.SetTitle(title);
+            d.SetOkButtonLabel(ok);
+            if (start != "" && Directory.Exists(start))
+            {
+                IShellItem at;
+                Guid id = typeof(IShellItem).GUID;
+                if (SHCreateItemFromParsingName(start, IntPtr.Zero, ref id, out at) == 0) d.SetFolder(at);
+            }
+            int hr = d.Show(owner);
+            if (hr == unchecked((int)0x800704C7)) return null; // cancelled
+            Marshal.ThrowExceptionForHR(hr);
+            IShellItem item;
+            string path;
+            d.GetResult(out item);
+            item.GetDisplayName(FileSystemPath, out path);
+            return path;
+        }
+        finally { Marshal.FinalReleaseComObject(d); }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SHCreateItemFromParsingName(string path, IntPtr ctx, ref Guid id, out IShellItem item);
+
+    [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
+    class FileOpenDialog { }
+
+    // every method up to the last one used, in the order of the COM interface
+    [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFileDialog
+    {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint n, IntPtr types);
+        void SetFileTypeIndex(uint i);
+        void GetFileTypeIndex(out uint i);
+        void Advise(IntPtr events, out uint cookie);
+        void Unadvise(uint cookie);
+        void SetOptions(uint o);
+        void GetOptions(out uint o);
+        void SetDefaultFolder(IShellItem i);
+        void SetFolder(IShellItem i);
+        void GetFolder(out IShellItem i);
+        void GetCurrentSelection(out IShellItem i);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string s);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetResult(out IShellItem i);
+    }
+
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItem
+    {
+        void BindToHandler(IntPtr ctx, ref Guid handler, ref Guid id, out IntPtr o);
+        void GetParent(out IShellItem i);
+        void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string s);
     }
 }

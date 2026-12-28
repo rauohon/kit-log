@@ -4,6 +4,7 @@ import { loadConfig } from './config.js';
 import { openDb } from './db.js';
 import { createApp } from './app.js';
 import { createJobRunner } from './ai/jobs.js';
+import { connectLauncher } from './launcher.js';
 
 const config = loadConfig();
 const db = openDb(path.join(config.dataDirAbs, 'kitlog.db'));
@@ -23,12 +24,11 @@ const server = app.listen(config.port, config.host, (err) => {
 
 // Started by Kitlog.exe: our stdin is a pipe it holds, so its end means the launcher quit (or died).
 if (process.env.KITLOG_LAUNCHER) {
-  process.stdin.on('end', () => {
+  const onGone = () => {
     ctx.jobs.stop();
     server.close();
     db.close();
     process.exit(0);
-  });
-  process.stdin.on('error', () => process.exit(0));
-  process.stdin.resume();
+  };
+  ctx.pickFolder = connectLauncher({ input: process.stdin, output: process.stdout, onGone }).pickFolder;
 }

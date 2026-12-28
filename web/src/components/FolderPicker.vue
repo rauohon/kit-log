@@ -14,6 +14,8 @@ const places = ref([]);
 const cur = ref(null); // null = the list of places
 const error = ref('');
 const busy = ref(false);
+const typed = ref(''); // a path pasted from Explorer
+const goTyped = () => typed.value.trim() && open(typed.value.trim().replace(/^"(.*)"$/, '$1'));
 
 const norm = (p) => p.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
 const inside = (p) => !props.within || norm(p) === norm(props.within) || norm(p).startsWith(norm(props.within) + '/');
@@ -59,6 +61,10 @@ onMounted(async () => {
       <button class="small" :disabled="!canUp || busy" @click="up">↑ 위로</button>
       <button v-if="!within" class="small" :disabled="!cur || busy" @click="showPlaces">처음 목록</button>
       <span class="path small">{{ cur ? cur.path : '어디에 있나요?' }}</span>
+    </div>
+    <div class="row" style="margin-top: 10px">
+      <input type="text" v-model="typed" style="flex: 1; min-width: 0" placeholder="탐색기에서 복사한 경로 붙여넣기" @keydown.enter="goTyped" />
+      <button class="small" :disabled="!typed.trim() || busy" @click="goTyped">이동</button>
     </div>
     <div v-if="error" class="notice bad small" style="margin: 10px 0 0">{{ error }}</div>
     <div class="list">

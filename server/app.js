@@ -11,6 +11,7 @@ import { shareZipInfo, openShareZip, importShareZip, safeFileName, MAX_BYTES } f
 import { scanRoot } from './scan.js';
 import { ROLES } from './roles.js';
 import { startPlaces, listFolder } from './folders.js';
+import { defaultRoot, cleanPath, ownKitCount, bringReceived } from './root.js';
 import {
   importKit, registeredPaths, listKits, getKit, updateKit, deleteKit, setPageRoles,
   splitKit, moveDocument, reorderDocuments, renameDocument, mergeKit,
@@ -49,27 +50,47 @@ export function createApp(ctx) {
   app.get('/api/config', (req, res) => {
     const kitCount = ctx.db.prepare('SELECT COUNT(*) AS n FROM kit').get().n;
     const hasResults = !!ctx.db.prepare('SELECT 1 FROM assembly_step UNION ALL SELECT 1 FROM decal_location LIMIT 1').get();
-    res.json({ manualRoot: root(), rootExists: !!root() && fs.existsSync(root()), kitCount, hasResults });
+    res.json({
+      manualRoot: root(), rootExists: !!root() && fs.existsSync(root()), kitCount, hasResults,
+      ownKitCount: ownKitCount(ctx.db), nativePicker: !!ctx.pickFolder, defaultRoot: defaultRoot(),
+    });
   });
 
-  app.put('/api/config', (req, res) => {
+  app.put('/api/config', wrap(async (req, res) => {
     const { manualRoot, force } = req.body ?? {};
-    if (typeof manualRoot !== 'string' || !manualRoot.trim()) throw Object.assign(new Error('manualRoot required'), { status: 400 });
-    if (!fs.existsSync(manualRoot)) throw Object.assign(new Error('폴더가 없습니다'), { status: 400 });
-    // Registered files are stored relative to the root; changing it re-bases every kit.
-    const kits = ctx.db.prepare('SELECT COUNT(*) AS n FROM kit').get().n;
-    if (kits && !force && path.resolve(manualRoot.trim()) !== path.resolve(root() || '')) {
-      throw Object.assign(new Error(`등록된 키트 ${kits}개가 있습니다. 루트를 바꾸면 원본을 새 루트에서 다시 찾아야 합니다.`), { status: 409, needsForce: true });
+    if (typeof manualRoot !== 'string' || !cleanPath(manualRoot)) throw Object.assign(new Error('manualRoot required'), { status: 400 });
+    const next = path.resolve(cleanPath(manualRoot));
+    if (!fs.existsSync(next) || !fs.statSync(next).isDirectory()) throw Object.assign(new Error('폴더가 없습니다'), { status: 400 });
+    if (next !== path.resolve(root() || '')) {
+      if (path.dirname(next) === next) throw Object.assign(new Error('드라이브 전체는 정할 수 없습니다. 매뉴얼을 모아 둔 폴더를 고르세요.'), { status: 400 });
+      // Registered files are stored relative to the root; changing it re-bases every kit.
+      const kits = ownKitCount(ctx.db);
+      if (kits && !force) {
+        throw Object.assign(new Error(`내 매뉴얼로 등록한 키트가 ${kits}개 있습니다. 폴더를 바꾸면 원본을 새 폴더에서 다시 찾아야 합니다.`), { status: 409, needsForce: true });
+      }
+      if (root() && fs.existsSync(root())) await bringReceived(ctx.db, root(), next);
     }
-    ctx.config = saveConfig({ manualRoot: path.resolve(manualRoot.trim()) });
+    ctx.config = saveConfig({ manualRoot: next });
     res.json({ manualRoot: root(), rootExists: true });
-  });
+  }));
 
   // Folder names of this PC, for "폴더 고르기". The Host check keeps out a web site whose own name was
   // pointed at 127.0.0.1 (DNS rebinding); a page on this PC always has a localhost address.
-  app.get('/api/folders', wrap(async (req, res) => {
+  const localOnly = (req) => {
     if (!/^((.+\.)?localhost|127\.0\.0\.1|\[::1\])$/i.test((req.headers.host ?? '').replace(/:\d+$/, ''))) throw Object.assign(new Error('이 PC에서 연 화면에서만 폴더를 고를 수 있습니다'), { status: 403 });
+  };
+  app.get('/api/folders', wrap(async (req, res) => {
+    localOnly(req);
     res.json(req.query.path ? await listFolder(req.query.path) : { places: await startPlaces() });
+  }));
+
+  // The normal Windows folder window, shown by Kitlog.exe. JSON only: another web page cannot send that
+  // here without a CORS check, so it cannot make windows pop up.
+  app.post('/api/pick-folder', wrap(async (req, res) => {
+    localOnly(req);
+    if (!req.is('application/json')) throw Object.assign(new Error('application/json required'), { status: 415 });
+    if (!ctx.pickFolder) throw Object.assign(new Error('Kitlog.exe로 켰을 때만 쓸 수 있습니다'), { status: 404 });
+    res.json({ path: await ctx.pickFolder(cleanPath(String(req.body?.start ?? ''))) });
   }));
 
   // Preview: re-point moved files first so renamed folders show as already registered.
@@ -80,7 +101,7 @@ export function createApp(ctx) {
       // optional ?dir= : a folder inside the root (absolute or root-relative)
       let start = r;
       if (req.query.dir) {
-        const d = String(req.query.dir).trim();
+        const d = cleanPath(String(req.query.dir));
         try {
           start = resolveInRoot(r, path.isAbsolute(d) ? path.relative(r, d) : d);
         } catch {
@@ -264,7 +285,8 @@ export function createApp(ctx) {
   // The zip as the raw body. octet-stream only: another web page cannot send that here without a CORS check.
   app.post('/api/share/new-kit', wrap(async (req, res) => {
     if (!req.is('application/octet-stream')) throw Object.assign(new Error('application/octet-stream required'), { status: 415 });
-    const r = requireRoot();
+    // no manual folder yet: a received kit does not need one, so use the default place
+    const r = root() ? requireRoot() : defaultRoot();
     const tmpDir = path.join(ctx.config.dataDirAbs, 'tmp');
     fs.mkdirSync(tmpDir, { recursive: true });
     const tmp = path.join(tmpDir, `share-${randomUUID()}.zip`);
@@ -272,7 +294,9 @@ export function createApp(ctx) {
     const cap = new Transform({ transform(c, _, cb) { n += c.length; cb(n > MAX_BYTES ? Object.assign(new Error('파일이 너무 큽니다'), { status: 413 }) : null, c); } });
     try {
       await pipeline(req, cap, fs.createWriteStream(tmp, { flags: 'wx' }));
-      res.json(await importShareZip(ctx.db, r, tmp));
+      const made = await importShareZip(ctx.db, r, tmp);
+      if (!root()) ctx.config = saveConfig({ manualRoot: r });
+      res.json(made);
     } finally {
       // not fs.rmSync: Node 24 on Windows crashes the whole process on a path with Korean letters
       await fs.promises.rm(tmp, { force: true });

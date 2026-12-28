@@ -17,8 +17,8 @@ const cls = (n) => ({ done: n < now.value, now: n === now.value });
         <span class="no">{{ now > 1 ? '✓' : 1 }}</span>
         <div>
           <strong>매뉴얼 폴더 정하기</strong>
-          <div class="muted small">매뉴얼(PDF · 사진)을 모아 둔 폴더를 고릅니다. 없으면 새 폴더를 하나 만들어 고르세요. 원본은 수정하지 않습니다.</div>
-          <router-link v-if="now === 1" to="/import"><button class="primary">폴더 정하기</button></router-link>
+          <div class="muted small">매뉴얼(PDF · 사진)을 모아 둔 폴더를 고릅니다. 원본은 수정하지 않습니다. 공유 파일(<code>.kitlog.zip</code>)을 받았다면 폴더를 정하지 않고 바로 열 수 있습니다.</div>
+          <router-link v-if="now === 1" to="/import"><button class="primary">시작하기</button></router-link>
         </div>
       </li>
       <li :class="cls(2)">

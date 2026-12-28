@@ -5,7 +5,8 @@ import { useRouter } from 'vue-router';
 import { api, mb } from '../api.js';
 import { readShareFile } from '../sharefile.js';
 
-const props = defineProps({ ready: Boolean });
+// defaultRoot: where the manual goes when no manual folder is set (the server decides, this only shows it)
+const props = defineProps({ ready: Boolean, defaultRoot: { type: String, default: '' } });
 const router = useRouter();
 const picker = ref(null);
 const file = ref(null);
@@ -48,9 +49,9 @@ async function make() {
 <template>
   <div class="card">
     <h2>공유 파일로 새 키트 만들기</h2>
-    <p class="muted small" style="margin: 0 0 10px">다른 사람에게 받은 <code>.kitlog.zip</code> 파일로 매뉴얼과 분석 결과를 한 번에 등록합니다. 매뉴얼은 매뉴얼 폴더 안의 "Kitlog 받은 키트"에 저장됩니다.</p>
+    <p class="muted small" style="margin: 0 0 10px">다른 사람에게 받은 <code>.kitlog.zip</code> 파일로 매뉴얼과 분석 결과를 한 번에 등록합니다. <template v-if="defaultRoot">매뉴얼 폴더를 정하지 않아도 됩니다. 받은 매뉴얼은 <code>{{ defaultRoot }}</code>에 저장됩니다.</template><template v-else>매뉴얼은 매뉴얼 폴더 안의 "Kitlog 받은 키트"에 저장됩니다.</template></p>
     <button :disabled="busy || !ready" @click="picker.click()">공유 파일 고르기</button>
-    <span v-if="!ready" class="muted small" style="margin-left: 10px">먼저 위에서 매뉴얼 폴더를 정하세요.</span>
+    <span v-if="!ready" class="muted small" style="margin-left: 10px">매뉴얼 폴더를 찾을 수 없습니다. 위에서 확인하세요.</span>
     <input ref="picker" type="file" accept=".zip,.json" hidden @change="pick" />
     <div v-if="share" class="small" style="margin-top: 12px">
       <strong>{{ share.kit?.name }}</strong> · {{ pages.length }}쪽 · {{ mb(file.size) }}

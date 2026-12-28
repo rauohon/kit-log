@@ -27,13 +27,30 @@ onMounted(async () => {
   editingRoot.value = !config.value.rootExists;
 });
 
-const picking = ref(null); // 'root' | 'dir'
-async function picked(path) {
-  const what = picking.value;
+const picking = ref(null); // 'root' | 'dir': our own folder list, when there is no Windows one
+const waiting = ref(false); // the Windows folder window is open
+async function pickFolder(what) {
+  if (!config.value.nativePicker) return (picking.value = what);
+  error.value = '';
+  waiting.value = true;
+  try {
+    const { path } = await api.pickFolder((what === 'dir' && dirInput.value) || config.value.manualRoot || '');
+    if (path) await picked(path, what);
+  } catch (e) {
+    error.value = e.message;
+  } finally {
+    waiting.value = false;
+  }
+}
+async function picked(path, what = picking.value) {
   picking.value = null;
-  if (what === 'dir') return (dirInput.value = path);
+  if (what === 'dir') {
+    dirInput.value = path;
+    return runScan();
+  }
   rootInput.value = path;
-  if (path !== config.value.manualRoot) await saveRoot();
+  if (path !== config.value.manualRoot || !config.value.rootExists) return saveRoot();
+  editingRoot.value = false;
 }
 
 async function saveRoot() {
@@ -42,7 +59,7 @@ async function saveRoot() {
     await api.setRoot(rootInput.value);
   } catch (e) {
     if (!e.data?.needsForce) return (error.value = e.message);
-    const msg = `${e.message}\n\n새 루트 안에 원본이 그대로 있으면(예: 상위 폴더로 옮김) 다음 훑기 때 자동으로 다시 찾습니다. 그래도 바꿀까요?`;
+    const msg = `${e.message}\n\n새 폴더 안에 원본이 그대로 있으면(예: 상위 폴더로 옮김) 자동으로 다시 찾습니다. 그래도 바꿀까요?`;
     if (!confirm(msg)) return;
     try {
       await api.setRoot(rootInput.value, true);
@@ -51,8 +68,11 @@ async function saveRoot() {
     }
   }
   config.value = await api.config();
+  rootInput.value = config.value.manualRoot;
   editingRoot.value = false;
   scan.value = null;
+  dirInput.value = '';
+  await runScan(); // the next step anyway
 }
 
 async function runScan() {
@@ -151,28 +171,29 @@ async function runImport() {
       <button class="small" @click="editingRoot = true">폴더 바꾸기</button>
     </div>
     <div v-else class="row">
-      <button :class="{ primary: !rootInput }" @click="picking = 'root'">폴더 고르기</button>
-      <input type="text" v-model="rootInput" style="flex: 1; min-width: 260px" placeholder="또는 경로를 직접 입력" />
-      <button class="primary" @click="saveRoot" :disabled="!rootInput.trim() || rootInput === config?.manualRoot">저장</button>
+      <button class="primary" :disabled="waiting" @click="pickFolder('root')">폴더 고르기</button>
+      <input type="text" v-model="rootInput" style="flex: 1; min-width: 260px" placeholder="또는 탐색기에서 복사한 경로를 붙여넣고 Enter" @keydown.enter="rootInput.trim() && saveRoot()" />
+      <button @click="saveRoot" :disabled="!rootInput.trim() || rootInput === config?.manualRoot">저장</button>
       <button v-if="config?.rootExists" @click="editingRoot = false; rootInput = config.manualRoot">취소</button>
     </div>
-    <div v-if="editingRoot && config?.kitCount" class="notice warn small" style="margin-top: 10px">
-      등록된 키트 {{ config.kitCount }}개의 원본 경로가 이 폴더 기준입니다. 일부 폴더만 등록하려면 바꾸지 말고 아래 "폴더에서 찾기"를 쓰세요.
+    <div v-if="editingRoot && config?.ownKitCount" class="notice warn small" style="margin-top: 10px">
+      내 매뉴얼로 등록한 키트 {{ config.ownKitCount }}개의 원본 경로가 이 폴더 기준입니다. 일부 폴더만 등록하려면 바꾸지 말고 아래 "폴더에서 찾기"를 쓰세요.
     </div>
-    <div v-if="config && !config.rootExists" class="notice warn" style="margin-top: 12px">{{ config.manualRoot ? '정해 둔 폴더를 찾을 수 없습니다. 드라이브가 연결되어 있는지 확인하거나 다시 고르세요.' : '아직 정하지 않았습니다. 폴더 고르기를 눌러 시작하세요.' }}</div>
+    <div v-if="config && !config.rootExists" class="notice warn" style="margin-top: 12px">{{ config.manualRoot ? '정해 둔 폴더를 찾을 수 없습니다. 드라이브가 연결되어 있는지 확인하거나 다시 고르세요.' : '아직 정하지 않았습니다. 폴더 고르기를 눌러 시작하세요.' + (config.nativePicker ? ' 새 폴더도 그 창에서 만들 수 있습니다.' : '') }}</div>
+    <div v-if="waiting" class="notice" style="margin-top: 12px">폴더 창이 열렸습니다. 안 보이면 작업 표시줄이나 브라우저 뒤를 확인하세요.</div>
   </div>
 
   <div class="card" v-if="config?.rootExists && !editingRoot">
     <h2>폴더에서 찾기</h2>
     <div class="row">
       <input type="text" v-model="dirInput" style="flex: 1; min-width: 260px" placeholder="비워 두면 매뉴얼 폴더 전체에서 찾습니다" @keydown.enter="runScan" />
-      <button @click="picking = 'dir'">폴더 고르기</button>
+      <button :disabled="waiting" @click="pickFolder('dir')">폴더 고르기</button>
       <button class="primary" @click="runScan" :disabled="loading">{{ loading ? '찾는 중…' : '매뉴얼 찾기' }}</button>
     </div>
     <p class="muted small" style="margin-bottom: 0">매뉴얼이 든 폴더 하나가 키트 하나가 됩니다. 이미 등록된 파일은 "등록됨"으로 표시되고 다시 가져오지 않습니다.</p>
   </div>
 
-  <NewFromShare :ready="!!config?.rootExists" />
+  <NewFromShare v-if="config" :ready="config.rootExists || !config.manualRoot" :default-root="config.manualRoot ? '' : config.defaultRoot" />
 
   <FolderPicker v-if="picking" :start="picking === 'root' ? rootInput : dirInput" :within="picking === 'dir' ? config.manualRoot : ''"
     :title="picking === 'root' ? '매뉴얼을 모아 둔 폴더 고르기' : '찾을 폴더 고르기'" @pick="picked" @close="picking = null" />

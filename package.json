@@ -1,9 +1,11 @@
 {
   "name": "kitlog",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
-  "engines": { "node": ">=22.13.0" },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "type": "module",
   "description": "Personal plastic-model manual tool: decal tracking and runner part usage (local-first).",
   "scripts": {
