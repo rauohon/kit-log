@@ -6,7 +6,8 @@
 // the records folder and the port. Only one Kitlog runs per user, wherever it is started from, except
 // for trial runs: KITLOG_TRIAL=1 (one per records folder, marked in the tray), KITLOG_NO_BROWSER=1.
 //
-// Used by Updater.cs, so every later version has to know them too:
+// The version before starts the new one with these during an update (server/update.js, Swap.cs), so every
+// later version has to know them too:
 //   --selftest <file>      start, answer a few requests, write "ok" to the file, quit; shows nothing
 //   --after-update <pid>   wait for the old version to quit, then start without opening the browser
 using System;
@@ -30,8 +31,6 @@ static class Launcher
     static bool quitting, picking, restarted;
     static volatile bool swapping;
     static string selfTest;
-
-    public static string Home { get { return home; } }
 
     [STAThread]
     static void Main(string[] args)
@@ -81,7 +80,7 @@ static class Launcher
             Error("기록 폴더를 만들 수 없습니다.\n" + home + "\n\n" + e.Message);
             return;
         }
-        try { Updater.Recover(); }
+        try { Swap.Recover(); }
         catch (Exception e) { Log("update: " + e); }
         if (!File.Exists(node))
         {
@@ -119,11 +118,6 @@ static class Launcher
             return;
         }
         ThreadPool.RegisterWaitForSingleObject(again, delegate { ui.Post(delegate { OpenBrowser(); }, null); }, null, -1, false);
-        Updater.CleanUpLater();
-        var hourly = new System.Windows.Forms.Timer();
-        hourly.Interval = 5000; // the first look, then every hour whether a day has passed
-        hourly.Tick += delegate { hourly.Interval = 3600000; Updater.CheckIfDue(); };
-        hourly.Start();
         Application.Run();
         tray.Dispose();
     }
@@ -132,7 +126,7 @@ static class Launcher
 
     static void StartServer(string app, string node)
     {
-        var p = new ProcessStartInfo(node, "--no-warnings=ExperimentalWarning server\\index.js");
+        var p = new ProcessStartInfo(node, "--use-system-ca --no-warnings=ExperimentalWarning server\\index.js");
         p.WorkingDirectory = app;
         p.UseShellExecute = false;
         p.CreateNoWindow = true;
@@ -141,7 +135,8 @@ static class Launcher
         p.RedirectStandardError = true;
         p.StandardOutputEncoding = p.StandardErrorEncoding = Encoding.UTF8;
         p.EnvironmentVariables["KITLOG_HOME"] = home;
-        p.EnvironmentVariables["KITLOG_LAUNCHER"] = "1";
+        p.EnvironmentVariables["KITLOG_LAUNCHER"] = selfTest != null ? "selftest" : "1";
+        p.EnvironmentVariables["KITLOG_SWAP_FAILED"] = swapFailed ? "1" : "";
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KITLOG_DOCUMENTS")))
             p.EnvironmentVariables["KITLOG_DOCUMENTS"] = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         p.EnvironmentVariables.Remove("NODE_OPTIONS");
@@ -158,11 +153,7 @@ static class Launcher
                 ui.Post(delegate { PickFolder(start); }, null);
                 return;
             }
-            if (e.Data.StartsWith("KITLOG-UPDATE "))
-            {
-                Updater.Command(e.Data.Substring(14).Trim());
-                return;
-            }
+            if (e.Data == "KITLOG-SWAP") { Swap.Start(); return; }
             Log(e.Data);
             if (url == null && e.Data.StartsWith("Kitlog: http")) ui.Post(delegate { Ready(e.Data.Substring(8).Trim()); }, null);
         };
@@ -182,12 +173,11 @@ static class Launcher
             return;
         }
         tray.Text = Name + " 실행 중";
-        Updater.Push();
         if (restarted)
         {
             // the page that asked for the update loads again by itself
             restarted = false;
-            if (!swapFailed) tray.ShowBalloonTip(10000, "Kitlog " + Updater.Current, "새 버전으로 바뀌었습니다.", ToolTipIcon.None);
+            if (!swapFailed) tray.ShowBalloonTip(10000, "Kitlog", "새 버전으로 바뀌었습니다.", ToolTipIcon.None);
             return;
         }
         // once: closing the browser does not quit the program, so say where it is
@@ -234,18 +224,9 @@ static class Launcher
         Application.Exit();
     }
 
-    // ---- for Updater.cs, called from its thread ----
+    // ---- for Swap.cs, called from its thread ----
 
     static bool swapFailed;
-
-    public static void Send(string line)
-    {
-        ui.Post(delegate
-        {
-            try { server.StandardInput.WriteLine(line); server.StandardInput.Flush(); }
-            catch (Exception) { } // no server right now; Ready sends the state again
-        }, null);
-    }
 
     public static void StopServer()
     {
@@ -253,12 +234,13 @@ static class Launcher
         CloseServer();
     }
 
-    public static void RestartServer()
+    public static void RestartServer(bool failed)
     {
         ui.Post(delegate
         {
             url = null;
-            restarted = swapFailed = true;
+            restarted = true;
+            swapFailed = failed;
             string app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
             try { StartServer(app, Path.Combine(app, "node.exe")); }
             catch (Exception e) { Log(e.ToString()); Error("Kitlog가 멈췄습니다. Kitlog.exe를 다시 실행하세요."); Environment.Exit(1); }

@@ -1,9 +1,9 @@
-// Before an update, Kitlog.exe starts the new version once on a copy of the records (tools/release/Updater.cs).
+// Before an update, the new version is started once on a copy of the records (update.js).
 // A new version that cannot open them is then found out while the old one is still in place.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export const TRIAL_DIR = 'update-test'; // in the records folder; Updater.cs uses the same name and deletes it
+export const TRIAL_DIR = 'update-test'; // in the records folder; update.js deletes it
 
 export async function copyForTrial(db, home) {
   const dir = path.join(home, TRIAL_DIR);

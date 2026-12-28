@@ -1,10 +1,12 @@
 // Entry point: node server/index.js (start.bat and the packaged Kitlog.exe do this and open the browser).
 import path from 'node:path';
-import { loadConfig } from './config.js';
+import { loadConfig, PROJECT_ROOT, HOME } from './config.js';
 import { openDb } from './db.js';
 import { createApp } from './app.js';
 import { createJobRunner } from './ai/jobs.js';
 import { connectLauncher } from './launcher.js';
+import { createUpdater } from './update.js';
+import pkg from '../package.json' with { type: 'json' };
 
 const config = loadConfig();
 const db = openDb(path.join(config.dataDirAbs, 'kitlog.db'));
@@ -30,6 +32,13 @@ if (process.env.KITLOG_LAUNCHER) {
     db.close();
     process.exit(0);
   };
-  ctx.launcher = connectLauncher({ input: process.stdin, output: process.stdout, onGone });
-  ctx.pickFolder = ctx.launcher.pickFolder;
+  const launcher = connectLauncher({ input: process.stdin, output: process.stdout, onGone });
+  ctx.pickFolder = launcher.pickFolder;
+  if (process.env.KITLOG_LAUNCHER === '1') { // not in the trial start of a new version
+    ctx.updater = createUpdater({
+      current: pkg.version, program: path.dirname(PROJECT_ROOT), home: HOME, swap: launcher.swap,
+      url: process.env.KITLOG_UPDATE_URL || undefined, failed: process.env.KITLOG_SWAP_FAILED === '1',
+    });
+    ctx.updater.begin();
+  }
 }

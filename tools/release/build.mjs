@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
-import { buildLauncher, zipFolder } from './pack.mjs';
+import { launcher, zipFolder } from './pack.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HERE = path.join(ROOT, 'tools', 'release');
@@ -99,7 +99,7 @@ const ico = path.join(CACHE, 'kitlog.ico');
 fs.writeFileSync(ico, Buffer.concat([head, ...images]));
 
 // ---- launcher ----
-buildLauncher(version, path.join(STAGE, 'Kitlog.exe'), CACHE);
+fs.copyFileSync(launcher(ico), path.join(STAGE, 'Kitlog.exe'));
 // BOM + CRLF so any Notepad shows the Korean text right
 fs.writeFileSync(path.join(STAGE, '사용 안내.txt'), '\ufeff' + fs.readFileSync(path.join(HERE, 'guide.txt'), 'utf8').replace(/\r?\n/g, '\r\n'));
 

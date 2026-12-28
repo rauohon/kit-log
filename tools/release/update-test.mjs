@@ -2,6 +2,7 @@
 // Needs release/Kitlog (npm run release). Works on copies in a temp folder (set KITLOG_TEST_DIR to choose
 // it) with their own records and ports, next to a Kitlog in use. The cases run at the same time.
 //   ok        becomes the new version; records, port and the user's own file in the folder stay
+//   newexe    the same with a different Kitlog.exe, which takes over from the old one
 //   badhash   download does not match the published hash      → old version keeps running
 //   broken    new server does not start                       → "
 //   cancel    stopped while downloading                       → "
@@ -14,7 +15,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildLauncher, zipFolder } from './pack.mjs';
+import { compileLauncher, zipFolder } from './pack.mjs';
 import { openDb } from '../../server/db.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -24,21 +25,29 @@ const NEXT = version.replace(/\d+$/, (n) => Number(n) + 1);
 const TMP = path.resolve(process.env.KITLOG_TEST_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'kitlog-update-'))); // backslashes: stopAll compares paths
 const rm = (p) => fs.promises.rm(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const cases = process.argv.length > 2 ? process.argv.slice(2) : ['ok', 'badhash', 'broken', 'cancel', 'locked', 'recover'];
+const cases = process.argv.length > 2 ? process.argv.slice(2) : ['ok', 'newexe', 'badhash', 'broken', 'cancel', 'locked', 'recover'];
 
 const stopAll = () => new Promise((r) => spawn('powershell.exe', ['-NoProfile', '-Command', 'Get-Process Kitlog,node -EA SilentlyContinue | ? { $_.Path -like "$env:D\\*" } | Stop-Process -Force'], { env: { ...process.env, D: TMP }, stdio: 'ignore' }).once('exit', r));
 await stopAll(); // left over from a run that was cut short
 
 // ---- the next version, good and broken ----
 fs.mkdirSync(TMP, { recursive: true });
-fs.copyFileSync(path.join(ROOT, 'release', 'cache', 'kitlog.ico'), path.join(TMP, 'kitlog.ico'));
 const next = path.join(TMP, 'next', 'Kitlog');
 await rm(path.dirname(next));
 fs.cpSync(STAGE, next, { recursive: true });
-buildLauncher(NEXT, path.join(next, 'Kitlog.exe'), TMP);
+const pkg = path.join(next, 'app', 'package.json');
+fs.writeFileSync(pkg, fs.readFileSync(pkg, 'utf8').replace(`"version": "${version}"`, `"version": "${NEXT}"`));
 fs.writeFileSync(path.join(next, 'app', 'new-in-this-version.txt'), NEXT);
 const good = path.join(TMP, 'good.zip');
 await zipFolder(next, good, 'Fastest');
+let newexe;
+if (cases.includes('newexe')) {
+  const exe = path.join(next, 'Kitlog.exe');
+  compileLauncher(exe, path.join(ROOT, 'release', 'cache', 'kitlog.ico'));
+  newexe = path.join(TMP, 'newexe.zip');
+  await zipFolder(next, newexe, 'Fastest');
+  fs.copyFileSync(path.join(STAGE, 'Kitlog.exe'), exe);
+}
 let bad;
 if (cases.includes('broken')) {
   fs.writeFileSync(path.join(next, 'app', 'server', 'index.js'), "throw new Error('broken on purpose');\n");
@@ -46,13 +55,13 @@ if (cases.includes('broken')) {
   await zipFolder(next, bad, 'Fastest');
 }
 const sha = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
-const hash = { good: sha(good), bad: bad && sha(bad) };
+const hash = { good: sha(good), bad: bad && sha(bad), newexe: newexe && sha(newexe) };
 
 const web = http.createServer(async (req, res) => {
   const [, kind, what] = req.url.split('/');
-  const file = kind === 'broken' ? bad : good;
+  const file = kind === 'broken' ? bad : kind === 'newexe' ? newexe : good;
   if (what === 'latest') {
-    const digest = kind === 'badhash' ? '0'.repeat(64) : kind === 'broken' ? hash.bad : hash.good;
+    const digest = kind === 'badhash' ? '0'.repeat(64) : kind === 'broken' ? hash.bad : kind === 'newexe' ? hash.newexe : hash.good;
     const name = `Kitlog-${NEXT}-win-x64.zip`;
     return res.end(JSON.stringify({ tag_name: `v${NEXT}`, assets: [{ name, size: fs.statSync(file).size, digest: `sha256:${digest}`, browser_download_url: `http://127.0.0.1:${web.address().port}/${kind}/zip` }] }));
   }
@@ -64,6 +73,7 @@ await new Promise((r) => web.listen(0, '127.0.0.1', r));
 
 // ---- one case ----
 async function run(kind, port) {
+  const becomes = ['ok', 'newexe'].includes(kind);
   const t0 = Date.now();
   const dir = path.join(TMP, `${kind} 시험`);
   await rm(dir);
@@ -114,18 +124,18 @@ async function run(kind, port) {
         await until('download', 60, (u) => u.phase === 'download' && u.pct > 5);
         await call('POST', 'update/cancel');
       }
-      const end = await until('end', 600, (u) => (kind === 'ok' ? u.current === NEXT : u.phase === 'available' && !(u.pct > 0)));
-      check(`error text: ${end.error}`, kind === 'ok' || kind === 'cancel' ? !end.error : /[가-힣]/.test(end.error) && !/[A-Za-z]{12}/.test(end.error));
+      const end = await until('end', 600, (u) => (becomes ? u.current === NEXT || !!u.error : u.phase === 'available' && !(u.pct > 0)));
+      check(`error text: ${end.error}`, becomes || kind === 'cancel' ? !end.error : /[가-힣]/.test(end.error) && !/[A-Za-z]{12}/.test(end.error));
     }
     for (let i = 0; i < 100 && (fs.existsSync(path.join(prog, 'kitlog-update')) || fs.existsSync(path.join(home, 'update-test'))); i++) await sleep(200);
     const kits = await call('GET', 'kits');
     check('records', JSON.stringify(kits).includes('시험 키트'));
-    check('version of the files', fs.existsSync(path.join(prog, 'app', 'new-in-this-version.txt')) === (kind === 'ok'));
+    check('version of the files', fs.existsSync(path.join(prog, 'app', 'new-in-this-version.txt')) === becomes);
     check("the user's own file", fs.existsSync(path.join(prog, '내 메모.txt')));
     const left = fs.readdirSync(prog).sort().join(', ');
     check(`files: ${left}`, left === ['Kitlog.exe', 'app', 'licenses', '내 메모.txt', '사용 안내.txt'].sort().join(', '));
     check('trial copy deleted', !fs.existsSync(path.join(home, 'update-test')));
-    if (kind !== 'ok') check('same process', exe.exitCode === null);
+    check('same Kitlog.exe running', (exe.exitCode === null) === (kind !== 'newexe'));
   } catch (e) {
     wrong.push(e.message);
   }

@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -18,6 +20,9 @@ const { importKit, getKit } = await import('./kits.js');
 const { importParts } = await import('./parts.js');
 const { openShareZip, RECEIVED_DIR } = await import('./sharezip.js');
 const { connectLauncher } = await import('./launcher.js');
+const { createUpdater, unpack, isNewer } = await import('./update.js');
+const { copyForTrial } = await import('./trial.js');
+const { zipFolder } = await import('../tools/release/pack.mjs');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const dir = (n) => { const d = path.join(HOME, n); fs.mkdirSync(d, { recursive: true }); return d; };
@@ -99,34 +104,62 @@ test('the Windows folder window: one at a time, Korean paths, cancel, only from 
   assert.equal((await plain.call('POST', '/api/pick-folder', {})).status, 404);
 });
 
-test('updates: state from Kitlog.exe, commands to it, records copied for the trial start', async (t) => {
-  const input = new PassThrough();
-  const output = new PassThrough();
-  const l = connectLauncher({ input, output, onGone() {} });
-  const { ctx, call } = await serve(t, { launcher: l });
-  const tick = () => new Promise((r) => setTimeout(r, 50));
-  const say = async (s) => { input.write(`\ufeffUPDATE ${Buffer.from(JSON.stringify(s)).toString('base64')}\r\n`); await tick(); };
-  const heard = () => output.read()?.toString() ?? '';
-  assert.equal((await call('GET', '/api/update')).body, null, 'nothing before the launcher has spoken');
-  await say({ current: '0.1.2', phase: 'none', version: '', pct: 0, error: '확인하지 못했습니다' });
-  assert.equal((await call('GET', '/api/update')).body.error, '확인하지 못했습니다');
-  const c = (await call('POST', '/api/update/check', {})).body;
-  assert.deepEqual([c.phase, c.error, heard()], ['checking', '', 'KITLOG-UPDATE check\n']);
-  await call('POST', '/api/update/check', {});
-  assert.equal(heard(), '', 'busy: not asked twice');
+// a stand-in for GitHub with a real zip, and a new server that cannot start
+test('updates: check, records copied, download, unpack, and what goes wrong', { timeout: 30000 }, async (t) => {
+  const src = dir('새 판/Kitlog');
+  fs.mkdirSync(path.join(src, 'app'));
+  fs.writeFileSync(path.join(src, 'Kitlog.exe'), 'not a program');
+  fs.writeFileSync(path.join(src, '사용 안내.txt'), '안내 '.repeat(1000));
+  fs.writeFileSync(path.join(src, 'app', 'empty'), '');
+  fs.writeFileSync(path.join(src, 'app', 'node.exe'), 'not a program');
+  const zip = path.join(HOME, 'next.zip');
+  await zipFolder(src, zip);
+  const bytes = fs.readFileSync(zip);
+  const out = path.join(HOME, 'unpacked');
+  await unpack(bytes, out);
+  assert.equal(fs.readFileSync(path.join(out, '사용 안내.txt'), 'utf8'), '안내 '.repeat(1000));
+  assert.equal(fs.statSync(path.join(out, 'app', 'empty')).size, 0);
+  const evil = Buffer.from(bytes);
+  for (const sep of ['/', '\\']) for (let i; (i = evil.indexOf(`Kitlog${sep}Kitlog.exe`)) >= 0;) evil.write('Kitlog/../../x.ex', i);
+  await assert.rejects(unpack(evil, path.join(HOME, 'evil')), /unexpected entry/);
+  assert.ok(isNewer('0.1.10', '0.1.9') && isNewer('0.2.0', '0.1.9') && !isNewer('0.1.4', '0.1.4') && !isNewer('0.1.3', '0.1.4'));
 
-  await say({ current: '0.1.2', phase: 'available', version: '0.1.3', pct: 0, error: '' });
+  let digest = '0'.repeat(64);
+  let cuts = 1;
+  const web = http.createServer((req, res) => {
+    if (req.url === '/zip') return cuts-- > 0 ? res.writeHead(200).write(bytes.subarray(0, 100), () => res.destroy()) : res.end(bytes);
+    res.end(JSON.stringify({ tag_name: 'v0.2.0', assets: [{ name: 'Kitlog-0.2.0-win-x64.zip', size: bytes.length, digest: `sha256:${digest}`, browser_download_url: `http://127.0.0.1:${web.address().port}/zip` }] }));
+  });
+  await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  t.after(() => web.close());
+  const program = dir('프로그램');
+  const said = [];
+  let swapped = 0;
+  const updater = createUpdater({ current: '0.1.4', program, home: HOME, url: `http://127.0.0.1:${web.address().port}/latest`, swap: () => swapped++, log: (s) => said.push(s), waits: [0] });
+  const { ctx, call } = await serve(t, { updater });
+  const rest = async () => { let s; do { await new Promise((r) => setTimeout(r, 20)); s = (await call('GET', '/api/update')).body; } while (!['none', 'available'].includes(s.phase)); return s; };
+  assert.equal((await call('POST', '/api/update/install', {})).body.phase, 'none', 'nothing found yet');
+  assert.equal((await call('POST', '/api/update/check', {})).body.phase, 'checking');
+  assert.deepEqual(await rest(), { current: '0.1.4', phase: 'available', version: '0.2.0', pct: 0, error: '' });
+
   ctx.db.prepare("INSERT INTO kit (id, name, created_at, updated_at) VALUES (1, '키트', '', '')").run();
   ctx.db.prepare("INSERT INTO ai_job (kit_id, status, created_at) VALUES (1, 'queued', '')").run();
   assert.equal((await call('POST', '/api/update/install', {})).status, 409, 'an analysis would be lost');
   ctx.db.prepare("UPDATE ai_job SET status = 'done'").run();
-  assert.equal((await call('POST', '/api/update/install', {})).body.phase, 'download');
-  assert.equal(heard(), 'KITLOG-UPDATE install\n');
+  await copyForTrial(ctx.db, HOME);
   const copy = openDb(path.join(HOME, 'update-test', 'data', 'kitlog.db'));
   assert.equal(copy.prepare('SELECT name FROM kit').get().name, '키트');
   copy.close();
-  await call('POST', '/api/update/cancel', {});
-  assert.equal(heard(), 'KITLOG-UPDATE cancel\n');
+
+  assert.equal((await call('POST', '/api/update/install', {})).body.phase, 'download');
+  assert.match((await rest()).error, /온전하지 않아/);
+  assert.ok(said.some((s) => s.includes('download cut (1)')), 'cut once, then complete');
+  digest = createHash('sha256').update(bytes).digest('hex');
+  await call('POST', '/api/update/check', {});
+  await rest();
+  await call('POST', '/api/update/install', {});
+  assert.match((await rest()).error, /켜지지 않아/);
+  assert.deepEqual([swapped, fs.readdirSync(program), fs.existsSync(path.join(HOME, 'update-test'))], [0, [], false]);
 
   assert.equal((await call('POST', '/api/update/check', '{}', 'text/plain')).status, 415);
   assert.equal((await call('POST', '/api/update/format', {})).status, 404);

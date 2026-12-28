@@ -1,12 +1,12 @@
 <script setup>
-// "새 버전으로 바꾸기" in the top bar. Kitlog.exe does the work (tools/release/Updater.cs) and restarts
+// "새 버전으로 바꾸기" in the top bar. The server does the work (server/update.js), and Kitlog.exe restarts
 // itself; this page waits for the new version and loads again. Hidden when started without Kitlog.exe.
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { api } from '../api.js';
 
 const DONE = 'kitlog:updated';
 const dialog = ref(null);
-const st = ref(null); // state from the launcher
+const st = ref(null); // state from the server
 const done = ref('');
 const error = ref('');
 const checked = ref(false);
