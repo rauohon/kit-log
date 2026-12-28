@@ -13,6 +13,7 @@ import { importParts, pageStepLabels, savePartSpots } from '../parts.js';
 import { importDecals } from '../decals.js';
 import { parsePart } from '../parsejson.js';
 import { resolveInRoot, relocateMissing } from '../files.js';
+import { hasRole, roleOf } from '../roles.js';
 import { renderPage, crop, toPng, closePdf } from '../render.js';
 import { CLASSIFY, PARTS, DECAL_ITEMS, LABEL_NUMBER, partLocate } from './prompts.js';
 import { AiBadAnswer } from './ollama.js';
@@ -168,7 +169,6 @@ export async function analyzeKit(ctx, kitId, options = {}) {
 
   try {
     // ---- 1. page kinds ----
-    const kinds = new Map(); // page id → kinds from this run
     if (opt.classify) {
       const anyTagged = all.some((it) => it.page.role !== 'other');
       const targets = anyTagged ? all.filter((it) => it.page.role === 'other') : all; // a person's tag wins
@@ -178,20 +178,18 @@ export async function analyzeKit(ctx, kitId, options = {}) {
         progress('classify', i, targets.length, `${label(it)} 종류 판단`);
         const img = await toPng(await render(it, SIZE.classify));
         const k = (await askOr(() => ai.ask(CLASSIFY.prompt, img, CLASSIFY.schema, { signal, numPredict: 100 }), `${label(it)} 쪽 종류`))?.kinds ?? [];
-        kinds.set(it.page.id, k);
-        const role = k.includes('decal') ? 'decal' : k.includes('assembly') ? 'assembly' : 'other';
+        const role = roleOf(k);
         if (role !== 'other') {
           setRole.run(role, it.page.id);
           it.page.role = role;
         }
-        if (k.includes('decal') && k.includes('assembly')) log(`${label(it)}: 조립과 데칼이 함께 있음 → "데칼" 쪽으로 표시, 부품도 읽음`);
         result.roles[label(it)] = k.join('+') || 'other';
         result.classified++;
       }
       progress('classify', targets.length, targets.length, '종류 판단 끝');
       log(`쪽 종류 판단 ${targets.length}쪽`);
     }
-    const isKind = (it, role) => it.page.role === role || (kinds.get(it.page.id) ?? []).includes(role);
+    const isKind = (it, role) => hasRole(it.page.role, role);
 
     // ---- 2. assembly pages → steps / parts ----
     if (opt.parts) {

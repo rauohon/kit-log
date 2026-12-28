@@ -275,3 +275,17 @@ test('continuation panels of a page merge into one step without a position, part
   ]);
   assert.deepEqual(mergeContinuations([e('+', [])]), [], 'a continuation with no parts is dropped');
 });
+
+test('a page with steps and decals is tagged both and read for both, also in a later run', async () => {
+  const db = openDb(':memory:');
+  const { kitId, root } = await seed(db);
+  const ask = fakeAi().ask;
+  let n = 0;
+  const ai = { ask: (p, i, s) => (p === CLASSIFY.prompt ? { kinds: n++ === 1 ? ['assembly', 'decal'] : ['other'] } : ask(p, i, s)) };
+  const run = (o) => analyzeKit({ db, root, ai, log: () => {} }, kitId, o);
+  await run({ parts: false, decals: false, locate: false });
+  assert.deepEqual(getKit(db, kitId).documents[0].pages.map((p) => p.role), ['other', 'both', 'other']);
+  await run({ classify: false });
+  const kit = getKit(db, kitId);
+  assert.ok(kit.step_total > 0 && kit.decal_total > 0);
+});

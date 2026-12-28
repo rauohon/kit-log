@@ -2,6 +2,7 @@
 import { ref, watch, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, BUILD_LABEL, SCAN_LABEL, PARSE_LABEL, mb } from '../api.js';
+import { ROLE_LABEL } from '../roles.js';
 import TagInput from '../components/TagInput.vue';
 import AiPanel from '../components/AiPanel.vue';
 import SharePanel from '../components/SharePanel.vue';
@@ -57,7 +58,6 @@ async function remove() {
   router.push('/');
 }
 
-const ROLE_LABEL = { decal: '데칼', assembly: '조립', other: '' };
 watch(() => props.id, () => (flash.value = ''));
 
 // ---- document operations ----

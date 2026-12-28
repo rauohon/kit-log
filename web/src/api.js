@@ -25,6 +25,7 @@ export const api = {
   reorderDocuments: (id, documentIds) => req('PUT', `/api/kits/${id}/document-order`, { documentIds }),
   updateDocument: (id, patch) => req('PATCH', `/api/documents/${id}`, patch),
   setPageRole: (pageId, role) => req('PATCH', `/api/pages/${pageId}`, { role }),
+  setPageRoles: (kitId, pages) => req('PUT', `/api/kits/${kitId}/page-roles`, { pages }),
   validateResult: (kitId, kind, json) => req('POST', `/api/kits/${kitId}/validate/${kind}`, { json }),
   importDecals: (kitId, json) => req('POST', `/api/kits/${kitId}/decals/import`, { json }),
   decals: (kitId) => req('GET', `/api/kits/${kitId}/decals`),

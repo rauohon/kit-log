@@ -285,12 +285,28 @@ export const MIGRATIONS = [
     JOIN assembly_step s ON s.id = sp.step_id JOIN runner r ON r.id = sp.runner_id
     WHERE s.page_id = part_spot.page_id AND r.name GLOB '*[0-9]*' AND r.name || sp.part_no = part_spot.label);
   `,
+
+  // 9: a page can be both an assembly and a decal page. A CHECK cannot be changed in place, so the
+  //    column is replaced (no table rebuild: many tables point at page).
+  `
+  ALTER TABLE page ADD COLUMN role_new TEXT NOT NULL DEFAULT 'other' CHECK (role_new IN ('decal','assembly','both','other'));
+  UPDATE page SET role_new = role;
+  ALTER TABLE page DROP COLUMN role;
+  ALTER TABLE page RENAME COLUMN role_new TO role;
+  `,
 ];
 
 export function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+  // an older database is about to change shape: keep a copy as it was
+  const { user_version: v } = db.prepare('PRAGMA user_version').get();
+  if (file !== ':memory:' && v > 0 && v < MIGRATIONS.length) {
+    const copy = path.join(path.dirname(file), 'backup', `kitlog-v${v}-${nowIso().replace(/[:.]/g, '-')}.db`);
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    db.prepare('VACUUM INTO ?').run(copy);
+  }
   migrate(db);
   return db;
 }

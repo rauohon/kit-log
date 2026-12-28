@@ -17,6 +17,8 @@ const isInt = (v) => Number.isInteger(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isStr = (v) => typeof v === 'string' && v.trim() !== '';
 
+import { hasRole } from './roles.js';
+
 export function parsePart(raw) {
   // The model sometimes copies the circle itself: H① → H1, Z2④ → Z2-4 (a digit-bearing runner takes a hyphen).
   // A number past what one Unicode circle holds comes out one circle per digit, ⑩ standing for a 0:
@@ -109,7 +111,7 @@ export function validateResult(kit, kind, input) {
     const page = doc.pages[pg.page - 1];
     summary.pages++;
     const wantRole = kind === 'decal' ? 'decal' : 'assembly';
-    if (page.role !== wantRole) warn(P, `문서 ${docNo} ${pg.page}쪽은 "${wantRole === 'decal' ? '데칼' : '조립'}" 쪽으로 표시되어 있지 않습니다`);
+    if (!hasRole(page.role, wantRole)) warn(P, `문서 ${docNo} ${pg.page}쪽은 "${wantRole === 'decal' ? '데칼' : '조립'}" 쪽으로 표시되어 있지 않습니다`);
 
     if (kind === 'decal') validateDecalPage(pg, P, err, warn, summary);
     else validatePartsPage(pg, P, err, warn, summary, seenStep, docNo);

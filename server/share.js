@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tx, nowIso } from './db.js';
 import { getKit } from './kits.js';
+import { ROLES } from './roles.js';
 import { importParts, partLabel } from './parts.js';
 import { importDecals } from './decals.js';
 import { parsePart, validateResult } from './parsejson.js';
@@ -16,7 +17,6 @@ export const VERSION = 1;
 const fail = (status, msg, extra = {}) => Object.assign(new Error(msg), { status, ...extra });
 const in01 = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
 const isInt = (v, min = 1) => Number.isInteger(v) && v >= min;
-const ROLES = ['decal', 'assembly', 'other'];
 
 export function exportShare(db, kitId) {
   const kit = getKit(db, kitId);

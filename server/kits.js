@@ -2,6 +2,7 @@
 import { tx, nowIso } from './db.js';
 import { fingerprint, resolveInRoot } from './files.js';
 import { pdfPages, imagePage } from './pageinfo.js';
+import { ROLES } from './roles.js';
 import { ensureEntity, setKitTags } from './taxonomy.js';
 
 // Read everything from disk first (slow, async), then write in one transaction.
@@ -159,6 +160,16 @@ export function updateKit(db, id, patch) {
   if (!sets.length) return getKit(db, id);
   db.prepare(`UPDATE kit SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`).run(...args, nowIso(), id);
   return getKit(db, id);
+}
+
+// Many pages at once (the page-marking screen). pages: [{ id, role }], all of this kit; all or nothing.
+export function setPageRoles(db, kitId, pages) {
+  if (!Array.isArray(pages) || !pages.length || !pages.every((p) => Number.isInteger(p?.id) && ROLES.includes(p.role))) throw httpError(400, 'pages: [{ id, role }]');
+  const upd = db.prepare('UPDATE page SET role = ? WHERE id = ? AND document_id IN (SELECT id FROM document WHERE kit_id = ?)');
+  return tx(db, () => {
+    for (const p of pages) if (!upd.run(p.role, p.id, kitId).changes) throw httpError(404, '이 키트의 쪽이 아닙니다');
+    return { changed: pages.length };
+  });
 }
 
 export function deleteKit(db, id) {

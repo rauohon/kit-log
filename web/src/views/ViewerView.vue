@@ -4,6 +4,7 @@
 // are placeholders with the right size so the scrollbar and positions stay correct.
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { hasRole, withRole, ROLE_LABEL } from '../roles.js';
 import { api, PARSE_LABEL } from '../api.js';
 import { releaseAllExcept } from '../pdf.js';
 import PageCanvas from '../components/PageCanvas.vue';
@@ -588,7 +589,8 @@ async function setRole(it, next) {
   }
 }
 // keyboard D / A on the current page: toggle
-const toggleRole = (role) => cur.value && setRole(cur.value, cur.value.page.role === role ? 'other' : role);
+const flipRole = (it, kind) => setRole(it, withRole(it.page.role, kind, !hasRole(it.page.role, kind)));
+const toggleRole = (kind) => cur.value && flipRole(cur.value, kind);
 const exporting = ref(false);
 async function exportPage(it) {
   menuKey.value = null;
@@ -657,7 +659,7 @@ onBeforeUnmount(() => {
   remember(); // not syncUrl: the router is already on the next route
 });
 
-const ROLE_SHORT = { decal: '데', assembly: '조', other: '' };
+const ROLE_SHORT = { decal: '데', assembly: '조', both: '조데', other: '' };
 const renderErrors = ref({});
 </script>
 
@@ -801,12 +803,12 @@ const renderErrors = ref({});
               <div v-if="renderErrors[it.key]" class="notice bad slot-error">{{ renderErrors[it.key] }}</div>
               <div class="tag-wrap" @pointerdown.stop>
                 <button class="page-tag" :class="it.page.role" title="쪽 종류 고치기 · 이미지 저장" @click="menuKey = menuKey === it.key ? null : it.key">
-                  {{ it.page.page_no }}쪽 · {{ it.page.role === 'decal' ? '데칼' : it.page.role === 'assembly' ? '조립' : '쪽 종류' }} ▾
+                  {{ it.page.page_no }}쪽 · {{ ROLE_LABEL[it.page.role] || '쪽 종류' }} ▾
                 </button>
                 <div v-if="menuKey === it.key" class="tag-menu">
-                  <div class="tag-menu-head">쪽 종류 <span class="muted">(AI 판단을 고칠 때)</span></div>
-                  <button :class="{ on: it.page.role === 'decal' }" @click="setRole(it, 'decal')">데칼 쪽<kbd>D</kbd></button>
-                  <button :class="{ on: it.page.role === 'assembly' }" @click="setRole(it, 'assembly')">조립 쪽<kbd>A</kbd></button>
+                  <div class="tag-menu-head">쪽 종류 <span class="muted">(둘 다 고를 수 있음)</span></div>
+                  <button :class="{ on: hasRole(it.page.role, 'decal') }" :aria-pressed="hasRole(it.page.role, 'decal')" @click="flipRole(it, 'decal')">데칼 쪽<kbd>D</kbd></button>
+                  <button :class="{ on: hasRole(it.page.role, 'assembly') }" :aria-pressed="hasRole(it.page.role, 'assembly')" @click="flipRole(it, 'assembly')">조립 쪽<kbd>A</kbd></button>
                   <button :class="{ on: it.page.role === 'other' }" @click="setRole(it, 'other')">그 밖의 쪽</button>
                   <hr />
                   <button :disabled="exporting" title="긴 변 2400px — 외부 AI에 직접 요청할 때 (형식은 키트 상세의 AI 분석에서)" @click="exportPage(it)">{{ exporting ? '저장 중…' : '이 쪽 이미지 저장' }}</button>
@@ -988,6 +990,7 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .pages button sup { font-size: 9px; margin-left: 1px; }
 .pages button.decal { border-color: var(--mark); }
 .pages button.assembly { border-color: var(--ok); }
+.pages button.both { border-color: var(--ok) var(--mark) var(--mark) var(--ok); }
 .pages button.current { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
 .main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; min-height: 0; }
@@ -998,6 +1001,7 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 button.on { background: var(--soft); border-color: var(--accent); color: var(--accent); }
 .page-tag.decal { background: var(--mark); }
 .page-tag.assembly { background: var(--ok); }
+.page-tag.both { background: linear-gradient(100deg, var(--ok) 50%, var(--mark) 50%); }
 
 .stage { overflow: auto; background: color-mix(in srgb, var(--bg) 70%, #000 8%); position: relative; cursor: grab; }
 .stage.dragging { cursor: grabbing; user-select: none; }

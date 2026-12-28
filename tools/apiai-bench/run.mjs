@@ -90,7 +90,7 @@ function dryClient() {
   return {
     model, status: async () => ({ ok: true, model }),
     ask: async (prompt) => {
-      if (prompt === CLASSIFY.prompt) { n.classify++; return { kinds: [queue.shift() ?? 'other'] }; }
+      if (prompt === CLASSIFY.prompt) { n.classify++; const r = queue.shift() ?? 'other'; return { kinds: r === 'both' ? ['assembly', 'decal'] : [r] }; }
       if (prompt === PARTS.prompt) { n.parts++; return { steps: [], sections: [] }; }
       n.other++;
       return {};

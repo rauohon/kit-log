@@ -93,3 +93,47 @@ test('mergeKit moves all documents, unions tags, deletes the source kit', () => 
   assert.equal(k.page_count, 3);
   assert.throws(() => mergeKit(db, main.kitId, main.kitId), /같은 키트/);
 });
+
+test('setPageRoles marks many pages of one kit, all or nothing', async () => {
+  const { setPageRoles } = await import('./kits.js');
+  const db = openDb(':memory:');
+  const mk = (name) => {
+    const k = Number(db.prepare("INSERT INTO kit (name, created_at, updated_at) VALUES (?, '', '')").run(name).lastInsertRowid);
+    const d = Number(db.prepare("INSERT INTO document (kit_id, kind, title, seq) VALUES (?, 'pdf', 'd', 1)").run(k).lastInsertRowid);
+    const f = Number(db.prepare("INSERT INTO source_file (document_id, rel_path, size, fingerprint, seq) VALUES (?, ?, 1, 'x', 1)").run(d, name).lastInsertRowid);
+    const ids = [1, 2, 3].map((n) => Number(db.prepare('INSERT INTO page (document_id, page_no, source_file_id, width, height) VALUES (?, ?, ?, 1, 1)').run(d, n, f).lastInsertRowid));
+    return { k, ids };
+  };
+  const [a, b] = [mk('a'), mk('b')];
+  const roles = (x) => x.ids.map((id) => db.prepare('SELECT role FROM page WHERE id = ?').get(id).role);
+  setPageRoles(db, a.k, [{ id: a.ids[0], role: 'assembly' }, { id: a.ids[2], role: 'decal' }]);
+  assert.deepEqual(roles(a), ['assembly', 'other', 'decal']);
+  assert.throws(() => setPageRoles(db, a.k, [{ id: a.ids[1], role: 'decal' }, { id: b.ids[0], role: 'decal' }]), (e) => e.status === 404);
+  assert.throws(() => setPageRoles(db, a.k, [{ id: a.ids[1], role: 'x' }]), (e) => e.status === 400);
+  assert.deepEqual([roles(a), roles(b)], [['assembly', 'other', 'decal'], ['other', 'other', 'other']]);
+});
+
+test('a page can be both assembly and decal; migration 9 keeps the old roles and leaves a copy', async () => {
+  const [{ MIGRATIONS }, { DatabaseSync }, fs, os, path] = await Promise.all([import('./db.js'), import('node:sqlite'), import('node:fs'), import('node:os'), import('node:path')]);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kitlog-mig-')), 'kitlog.db');
+  const old = new DatabaseSync(file);
+  for (const m of MIGRATIONS.slice(0, 8)) old.exec(m.sql ?? m);
+  old.exec(`PRAGMA user_version = 8;
+    INSERT INTO kit (id, name, created_at, updated_at) VALUES (1, 'k', '', '');
+    INSERT INTO document (id, kit_id, kind, title, seq) VALUES (1, 1, 'pdf', 'd', 1);
+    INSERT INTO source_file (id, document_id, rel_path, size, fingerprint, seq) VALUES (1, 1, 'a.pdf', 1, 'x', 1);
+    INSERT INTO page (id, document_id, page_no, role, source_file_id, width, height) VALUES (1, 1, 1, 'assembly', 1, 1, 1), (2, 1, 2, 'decal', 1, 1, 1), (3, 1, 3, 'other', 1, 1, 1);
+    INSERT INTO decal_location (page_id, number, x, y) VALUES (2, '7', 0.5, 0.5);`);
+  old.close();
+  const db = openDb(file);
+  assert.deepEqual(getKit(db, 1).documents[0].pages.map((p) => p.role), ['assembly', 'decal', 'other']);
+  assert.equal(getKit(db, 1).decal_total, 1);
+  db.exec("UPDATE page SET role = 'both' WHERE id = 1");
+  assert.throws(() => db.exec("UPDATE page SET role = 'x' WHERE id = 1"));
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  db.close();
+  const dir = path.join(path.dirname(file), 'backup');
+  assert.equal(fs.readdirSync(dir).length, 1);
+  openDb(file).close(); // up to date: no second copy
+  assert.equal(fs.readdirSync(dir).length, 1);
+});

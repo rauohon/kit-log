@@ -71,7 +71,7 @@ const tagged = computed(() => props.kit.documents.some((d) => d.pages.some((p) =
     </div>
     <div class="row">
       <button class="primary small" :disabled="active || !status?.ok || !(opts.parts || opts.locate || opts.decals || opts.classify)" @click="start">{{ remote ? 'Claude API로 분석' : '로컬 AI로 분석' }}</button>
-      <span class="small muted">쪽 표시를 안 해도 됩니다. 결과는 "결과 등록" 상태로 저장되니 검수하세요.</span>
+      <span class="small muted">쪽 표시는 안 해도 됩니다. 결과는 "결과 등록" 상태로 저장되니 검수하세요.</span>
     </div>
     <div v-if="error" class="notice bad small">{{ error }}</div>
     <AiJobCard v-if="latest" :job="latest" @changed="refresh" />

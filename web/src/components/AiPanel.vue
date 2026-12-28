@@ -1,9 +1,11 @@
 <script setup>
 // The manual AI round trip for one kit: export tagged pages as PNG → copy prompt →
 // paste the AI's JSON back and validate it. Kitlog never calls an AI itself.
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { api } from '../api.js';
 import { renderPageImage, exportFileName, download, safeName, FORMATS } from '../exporter.js';
+import { hasRole } from '../roles.js';
 import { makeZip } from '../zip.js';
 import { decalPrompt, partsPrompt } from '../prompts.js';
 import LocalAiPanel from './LocalAiPanel.vue';
@@ -15,6 +17,14 @@ const emit = defineEmits(['saved']);
 // Without an automatic AI the chat way is the way: open. With one it is the fallback: folded.
 const chatOpen = ref(null);
 watch(aiStatus, (s) => { if (s && chatOpen.value === null) chatOpen.value = !autoAi.value; }, { immediate: true });
+// back from the page-marking screen: go on where the user left (chat steps open, in view)
+const card = ref(null);
+const route = useRoute();
+onMounted(() => {
+  if (route.query.to !== 'ai') return;
+  chatOpen.value = true;
+  setTimeout(() => card.value?.scrollIntoView({ block: 'start' }), 50);
+});
 const noPages = computed(() => !pagesOf.value.decal.length && !pagesOf.value.parts.length);
 
 const KINDS = {
@@ -23,7 +33,7 @@ const KINDS = {
 };
 
 const tagged = (role) =>
-  props.kit.documents.flatMap((doc) => doc.pages.filter((p) => p.role === role).map((page) => ({ doc, page })));
+  props.kit.documents.flatMap((doc) => doc.pages.filter((p) => hasRole(p.role, role)).map((page) => ({ doc, page })));
 const pagesOf = computed(() => ({ decal: tagged('decal'), parts: tagged('assembly') }));
 
 function describe(list) {
@@ -150,7 +160,7 @@ async function save(kind) {
 </script>
 
 <template>
-  <div class="card">
+  <div ref="card" class="card">
     <div class="row" style="align-items: baseline">
       <h2 style="margin: 0">AI 분석</h2>
       <span class="muted small">매뉴얼에서 조립 단계 · 부품 · 데칼 위치를 읽습니다</span>
@@ -159,8 +169,8 @@ async function save(kind) {
     <details class="chat" :open="chatOpen" @toggle="(e) => (chatOpen = e.target.open)">
     <summary><strong>채팅 AI로 분석</strong> <span class="muted small">ChatGPT, Claude, Gemini 같은 채팅 AI를 직접 씁니다</span></summary>
     <ol class="how small">
-      <li>매뉴얼에서 데칼 쪽과 조립 쪽을 표시합니다. 쪽 왼쪽 위의 태그를 눌러 고릅니다.
-        <router-link :to="`/kits/${kit.id}/view`"><button class="small" :class="{ primary: noPages }">매뉴얼 열기</button></router-link></li>
+      <li>조립 쪽과 데칼 쪽이 어디인지 표시합니다.
+        <router-link :to="`/kits/${kit.id}/pages`"><button class="small" :class="{ primary: noPages }">쪽 표시하기</button></router-link></li>
       <li>아래에서 이미지를 저장하고 지시문을 복사해, 채팅 AI에 함께 올립니다. 매뉴얼 이미지가 그 AI 회사로 전송됩니다.</li>
       <li>AI의 답을 복사해 "답 붙여넣기"에 넣고 저장합니다.</li>
     </ol>
@@ -247,6 +257,7 @@ async function save(kind) {
 .ai-row { padding: 10px 0; border-top: 1px solid var(--line); }
 .chat { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 10px; }
 .chat > summary { cursor: pointer; }
+.card { scroll-margin-top: 70px; }
 .how { margin: 10px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .ai-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .ai-actions { margin-top: 8px; }

@@ -9,9 +9,10 @@ import { PROJECT_ROOT, saveConfig } from './config.js';
 import { exportShare, previewShare, importShare } from './share.js';
 import { shareZipInfo, openShareZip, importShareZip, safeFileName, MAX_BYTES } from './sharezip.js';
 import { scanRoot } from './scan.js';
+import { ROLES } from './roles.js';
 import { startPlaces, listFolder } from './folders.js';
 import {
-  importKit, registeredPaths, listKits, getKit, updateKit, deleteKit,
+  importKit, registeredPaths, listKits, getKit, updateKit, deleteKit, setPageRoles,
   splitKit, moveDocument, reorderDocuments, renameDocument, mergeKit,
 } from './kits.js';
 import { listTaxonomy, renameEntity, deleteEntity, bulkUpdate } from './taxonomy.js';
@@ -195,10 +196,12 @@ export function createApp(ctx) {
   // Page role: which pages go to the AI (decal / assembly).
   app.patch('/api/pages/:id', (req, res) => {
     const { role } = req.body ?? {};
-    if (!['decal', 'assembly', 'other'].includes(role)) throw Object.assign(new Error('role must be decal | assembly | other'), { status: 400 });
+    if (!ROLES.includes(role)) throw Object.assign(new Error(`role must be ${ROLES.join(' | ')}`), { status: 400 });
     if (!ctx.db.prepare('UPDATE page SET role = ? WHERE id = ?').run(role, Number(req.params.id)).changes) return res.status(404).json({ error: 'not found' });
     res.status(204).end();
   });
+
+  app.put('/api/kits/:id/page-roles', (req, res) => res.json(setPageRoles(ctx.db, Number(req.params.id), req.body?.pages)));
 
   // Validate an AI result (decal | parts) against this kit's documents/pages. Nothing is stored yet.
   app.post('/api/kits/:id/validate/:kind', (req, res) => {
