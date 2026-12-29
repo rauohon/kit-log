@@ -2,7 +2,7 @@
 // (1000px blurs them; docs §06). Images smaller than that are not upscaled.
 // Format: JPG by default — a colour scan as PNG is ~9MB per page (measured 2026-11-17), which
 // AI chat uploads may reject or silently downscale (and downscaling blurs the numbers).
-import { getPdf } from './pdf.js';
+import { getPdf, notesMode } from './pdf.js';
 
 export const LONG_EDGE = 2400;
 
@@ -30,6 +30,7 @@ async function canvasToBytes(canvas, format) {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+// For an AI to read, so notes drawn on top of the PDF are always left out (they cover the numbers).
 export async function renderPageImage(page, kind, format = 'jpg') {
   const { width, height } = exportSize(page, kind);
   const canvas = document.createElement('canvas');
@@ -42,7 +43,7 @@ export async function renderPageImage(page, kind, format = 'jpg') {
     const doc = await getPdf(page.source_file_id);
     const p = await doc.getPage(page.file_page);
     const viewport = p.getViewport({ scale: width / p.getViewport({ scale: 1 }).width });
-    await p.render({ canvas, viewport }).promise;
+    await p.render({ canvas, viewport, annotationMode: notesMode(false) }).promise;
   } else {
     const img = new Image();
     img.decoding = 'async';

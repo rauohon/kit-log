@@ -23,6 +23,14 @@ export function getPdf(sourceFileId) {
   return cache.get(sourceFileId).promise;
 }
 
+// Notes people add on top of a PDF (pen strokes, highlights, text boxes) are annotations, separate from
+// the printed page, so they can be left out when drawing. Notes baked into a scan cannot.
+export const notesMode = (show) => (show ? pdfjs.AnnotationMode.ENABLE : pdfjs.AnnotationMode.DISABLE);
+const NOT_NOTES = new Set(['Link', 'Popup', 'Widget']);
+export async function hasNotes(pdfPage) {
+  return (await pdfPage.getAnnotations()).some((a) => !NOT_NOTES.has(a.subtype));
+}
+
 // Keep memory bounded when switching between many manuals.
 export function releaseAllExcept(keepIds) {
   for (const [id, task] of cache) {

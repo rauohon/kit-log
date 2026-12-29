@@ -45,6 +45,10 @@ const ORIENT = {
   8: (w, h) => [0, -1, 1, 0, 0, h],
 };
 
+// 0 = AnnotationMode.DISABLE: pen notes added on top of the PDF (slashes over decal numbers…) are left
+// out, so the AI reads the printed page. The file itself is not changed.
+const NO_NOTES = 0;
+
 // Render a page so its long edge is `longEdge` px (images are never upscaled). Returns a canvas.
 export async function renderPage(abs, kind, filePage, longEdge) {
   if (kind === 'pdf') {
@@ -56,7 +60,7 @@ export async function renderPage(abs, kind, filePage, longEdge) {
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await p.render({ canvas, canvasContext: ctx, viewport }).promise;
+    await p.render({ canvas, canvasContext: ctx, viewport, annotationMode: NO_NOTES }).promise;
     p.cleanup();
     return canvas;
   }

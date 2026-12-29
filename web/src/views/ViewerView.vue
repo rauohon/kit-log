@@ -34,6 +34,12 @@ const PAD = 12; // keep in sync with .stage-inner padding
 // ?side=0 (kit list "보기") starts with it folded without changing the remembered choice
 const showSide = ref(route.query.side === '0' ? false : (() => { try { return localStorage.getItem('kitlog:viewer:side') !== '0'; } catch { return true; } })());
 watch(showSide, (v) => { try { localStorage.setItem('kitlog:viewer:side', v ? '1' : '0'); } catch {} });
+// notes drawn on top of the PDF in another app: the button shows once a page with notes was drawn,
+// the choice is remembered per kit
+const notesKey = `kitlog:viewer:notes:${props.id}`;
+const kitHasNotes = ref(false);
+const showNotes = ref((() => { try { return localStorage.getItem(notesKey) !== '0'; } catch { return true; } })());
+watch(showNotes, (v) => { try { localStorage.setItem(notesKey, v ? '1' : '0'); } catch {} });
 const MIN_F = 0.2;
 const MAX_F = 8;
 
@@ -734,6 +740,7 @@ const renderErrors = ref({});
           <button v-for="(label, m) in MODES" :key="m" class="small" :class="{ on: mode === m }" @click="mode = m">{{ label }}</button>
         </span>
         <span class="spacer"></span>
+        <button v-if="kitHasNotes" class="small" title="다른 프로그램에서 PDF 위에 쓴 펜 표시를 감추거나 보여줍니다. PDF 파일은 바뀌지 않아요" @click="showNotes = !showNotes">{{ showNotes ? 'PDF 필기 숨기기' : 'PDF 필기 보이기' }}</button>
         <button class="small" @click="zoomOut()" title="축소 (-)">−</button>
         <span class="small zoom-pct">{{ percent }}%</span>
         <button class="small" @click="zoomIn()" title="확대 (+)">+</button>
@@ -759,7 +766,7 @@ const renderErrors = ref({});
               :ref="pageRef(it.key)"
               :style="{ width: slotW(it) + 'px', height: slotH(it) + 'px' }"
             >
-              <PageCanvas v-if="near.has(it.key)" :page="it.page" :kind="it.doc.kind" :scale="scaleFor(it.page)"
+              <PageCanvas v-if="near.has(it.key)" :page="it.page" :kind="it.doc.kind" :scale="scaleFor(it.page)" :notes="showNotes" @has-notes="kitHasNotes = true"
                 @error="(e) => (renderErrors[it.key] = e?.message || '페이지를 그리지 못했습니다')" />
               <div v-else class="placeholder">{{ it.page.page_no }}</div>
               <DecalLayer

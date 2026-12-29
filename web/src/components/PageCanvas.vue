@@ -3,14 +3,15 @@
 // Overlay coordinates are normalized 0..1 (viewBox 0 0 1 1), so anything drawn there
 // stays on the same spot of the page at every zoom level.
 import { ref, watch, onBeforeUnmount, computed } from 'vue';
-import { getPdf } from '../pdf.js';
+import { getPdf, hasNotes, notesMode } from '../pdf.js';
 
 const props = defineProps({
   page: { type: Object, required: true }, // { source_file_id, file_page, width, height }
   kind: { type: String, required: true }, // 'pdf' | 'images'
   scale: { type: Number, required: true },
+  notes: { type: Boolean, default: true }, // draw the notes added on top of the PDF
 });
-const emit = defineEmits(['rendered', 'error']);
+const emit = defineEmits(['rendered', 'error', 'has-notes']);
 
 const canvas = ref(null);
 const loading = ref(true);
@@ -42,13 +43,14 @@ async function renderPdf() {
     const off = document.createElement('canvas');
     off.width = Math.floor(viewport.width);
     off.height = Math.floor(viewport.height);
-    task = p.render({ canvas: off, viewport });
+    task = p.render({ canvas: off, viewport, annotationMode: notesMode(props.notes) });
     await task.promise;
     const c = canvas.value;
     if (!c) return;
     c.width = off.width;
     c.height = off.height;
     c.getContext('2d').drawImage(off, 0, 0);
+    if (renderedKey !== key) hasNotes(p).then((yes) => yes && emit('has-notes')).catch(() => {});
     renderedKey = key;
     loading.value = false;
     emit('rendered');
@@ -77,6 +79,14 @@ watch(
     if (props.kind !== 'pdf' || !renderedKey) return;
     clearTimeout(timer);
     timer = setTimeout(renderPdf, 180);
+  },
+);
+watch(
+  () => props.notes,
+  () => {
+    if (props.kind !== 'pdf') return;
+    clearTimeout(timer);
+    renderPdf();
   },
 );
 
