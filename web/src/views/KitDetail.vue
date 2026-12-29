@@ -1,11 +1,12 @@
 <script setup>
-import { ref, watch, computed } from 'vue';
+import { ref, watch, computed, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, BUILD_LABEL, SCAN_LABEL, PARSE_LABEL, mb } from '../api.js';
 import { ROLE_LABEL } from '../roles.js';
 import TagInput from '../components/TagInput.vue';
 import AiPanel from '../components/AiPanel.vue';
 import SharePanel from '../components/SharePanel.vue';
+import MarkDone from '../components/MarkDone.vue';
 
 const props = defineProps({ id: Number });
 const router = useRouter();
@@ -33,6 +34,18 @@ async function load() {
 }
 watch(() => props.id, load, { immediate: true });
 
+// "모두 완료로 표시": offered when a finished kit still has steps or decals open
+const markDone = ref(null);
+const left = computed(() => kit.value.step_total - kit.value.step_done + kit.value.decal_total - kit.value.decal_done);
+async function askMarkDone(why) {
+  await nextTick(); // the panel reads the counts from the kit just loaded
+  markDone.value?.ask(why);
+}
+async function imported() {
+  await load();
+  if (!error.value && kit.value.build_status === 'complete') askMarkDone('import');
+}
+
 const dirty = () => FIELDS.some((f) => !same(f));
 
 async function save() {
@@ -47,6 +60,7 @@ async function save() {
     tax.value = await api.taxonomy();
     saved.value = true;
     setTimeout(() => (saved.value = false), 1500);
+    if (patch.build_status === 'complete') askMarkDone('complete');
   } catch (e) {
     error.value = e.message;
   }
@@ -152,7 +166,9 @@ const flash = ref('');
       <router-link v-if="kit.documents.length" :to="`/kits/${kit.id}/view`"><button>뷰어 열기</button></router-link>
       <router-link v-if="kit.decal_total" :to="`/kits/${kit.id}/view?mode=${kit.decal_parse_status === 'reviewed' ? 'work' : 'review'}`"><button class="primary">{{ kit.decal_parse_status === 'reviewed' ? '데칼 작업' : '데칼 검수' }}</button></router-link>
       <router-link v-if="kit.step_total" :to="`/kits/${kit.id}/view?mode=build`"><button class="primary">조립</button></router-link>
+      <button v-if="left > 0" @click="askMarkDone('button')">모두 완료로 표시</button>
     </div>
+    <MarkDone ref="markDone" :key="kit.id" :kit="kit" @update="kit = $event" />
 
     <div class="card">
       <h2>기본 정보</h2>
@@ -199,8 +215,8 @@ const flash = ref('');
       </details>
     </div>
 
-    <SharePanel v-if="kit.documents.length" :key="kit.id" :kit="kit" @saved="load" />
-    <AiPanel v-if="kit.documents.length" :kit="kit" @saved="load" />
+    <SharePanel v-if="kit.documents.length" :key="kit.id" :kit="kit" @saved="imported" />
+    <AiPanel v-if="kit.documents.length" :kit="kit" @saved="imported" />
 
     <div v-for="(d, i) in kit.documents" :key="d.id" class="card">
       <div class="row">

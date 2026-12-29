@@ -27,6 +27,7 @@ import {
   importParts, getParts, reviewParts, setStepDone, updateStep, deleteStep, setPartNote, confirmRunner,
   addPartSpot, movePartSpot, deletePartSpot,
 } from './parts.js';
+import { markAllDone, undoMarkDone } from './markdone.js';
 
 export function createApp(ctx) {
   // ctx: { db, config } — config is replaced when settings change
@@ -282,6 +283,10 @@ export function createApp(ctx) {
   app.patch('/api/part-spots/:id', (req, res) => res.json(movePartSpot(ctx.db, num(req.params.id), req.body ?? {})));
   app.delete('/api/part-spots/:id', (req, res) => res.json(deletePartSpot(ctx.db, num(req.params.id))));
   app.put('/api/runners/:id/confirm', (req, res) => res.json(confirmRunner(ctx.db, num(req.params.id), req.body?.max ?? null)));
+
+  // ---- a whole kit at once ----
+  app.post('/api/kits/:id/mark-done', (req, res) => res.json(markAllDone(ctx.db, num(req.params.id), req.body ?? {})));
+  app.post('/api/kits/:id/mark-done/undo', (req, res) => res.json(undoMarkDone(ctx.db, num(req.params.id), req.body?.undo)));
 
   // ---- share file: checked data (share.js), with the manual if wanted (sharezip.js) ----
   app.get('/api/kits/:id/share', (req, res) => res.json(exportShare(ctx.db, num(req.params.id))));
